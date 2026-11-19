@@ -3,9 +3,12 @@
 from src.cgu_lakehouse.parsers.validators import (
     RE_COMPANY_BY_SUFFIX,
     RE_COMPANY_BY_PREFIX,
+    RE_CNPJ_RAW,
     clean_company_raw_name,
     canonicalize_company_name,
+    extract_cnpj_info,
 )
+from src.cgu_lakehouse.parsers.pdf_extractor import extract_uf_from_pages, extract_entities_from_page_text
 from src.cgu_lakehouse.parsers.section_detector import detect_toc_page, classify_page_section
 from src.cgu_lakehouse.parsers.table_extractor import (
     detect_unit_multiplier,
@@ -136,3 +139,64 @@ def test_forensic_markdown_transcription():
     assert "Controladoria-Geral da União - SFC" not in clean_md
     assert "### 1.1. Constatação de Sobrepreço" in clean_md
     assert "executou serviços com valores superiores." in clean_md
+
+
+def test_cnpj_dot_typo_and_same_cell_vendor_resolution():
+    """Handles CGU dot-instead-of-slash CNPJ typo and extracts full vendor names before '(CNPJ: ...)' in same cell."""
+    # Dot typo
+    assert RE_CNPJ_RAW.search("27.590.159.0001-60") is not None
+    st, digs, root, _ = extract_cnpj_info("27.590.159.0001-60")
+    assert st == "CNPJ"
+    assert digs == "27590159000160"
+
+    extracted_tables = [
+        {
+            "page_number": 22,
+            "caption": "Quadro nº 01",
+            "headers": ["Beneficiário", "Data", "Valor", "Observações"],
+            "rows": [
+                ["C. R. Wince Agência de Viagens (CNPJ: 27.590.159.0001-60)", "08.05.2024", "2.614,93", "Pagamento via PIX"],
+                ["Rafael Boreli Advogados (CNPJ: 41.278.034/0001-20)", "14.06.2024", "95.000,00", "Sem contrato"],
+                ["Luciano dos Santos Santana Sociedade Individual de Advocacia (CNPJ: 30.837.799/0001-36)", "07.07.2023", "11.625,12", "Sem contrato"],
+            ],
+            "unit_multiplier": 1.0,
+        }
+    ]
+    parsed_pages = [{"page_number": 22, "section_type": "RESULTADOS_EXAMES", "page_text": ""}]
+    resolved = resolve_and_enrich_report_entities([], extracted_tables, parsed_pages, report_id=1997552)
+    by_cnpj = {r["normalized_value"]: r["entity_name"] for r in resolved}
+
+    assert by_cnpj["27590159000160"] == "C. R. Wince Agência de Viagens"
+    assert by_cnpj["41278034000120"] == "Rafael Boreli Advogados"
+    assert by_cnpj["30837799000136"] == "Luciano dos Santos Santana Sociedade Individual de Advocacia"
+
+
+def test_public_organ_filtering_and_prose_proximity_no_bleed():
+    """Public organs are excluded from RAZAO_SOCIAL, and prose CNPJ links to the closest local company rather than previous paragraph."""
+    assert clean_company_raw_name("Instituto Federal de Educação") == ""
+    assert clean_company_raw_name("Fundação Universidade Federal do Amapá") == ""
+    assert clean_company_raw_name("Instituto Nacional do Seguro Social") == ""
+    assert clean_company_raw_name("Fundação Estadual de Planejamento Metropolitano") == ""
+    assert clean_company_raw_name("Irmandade da Santa Casa de Andradina") == "Irmandade da Santa Casa de Andradina"
+
+    p_text = (
+        "Foram realizados pagamentos a empresas de transporte como Viação Rocio Ltda. "
+        "Em 10.09.2024 foi apresentado relatório elaborado pela empresa "
+        "Azevedo Auditores Independentes (CNPJ: 59.764.126/0002-66)."
+    )
+    ents = extract_entities_from_page_text(p_text, page_num=23, section_type="RESULTADOS_EXAMES", report_id=999)
+    resolved = resolve_and_enrich_report_entities(
+        ents, [], [{"page_number": 23, "section_type": "RESULTADOS_EXAMES", "page_text": p_text}], report_id=999
+    )
+    c_rows = [r for r in resolved if r["normalized_value"] == "59764126000266"]
+    assert len(c_rows) == 1
+    assert c_rows[0]["entity_name"] == "Azevedo Auditores Independentes"
+
+
+def test_extract_uf_from_cover_pages():
+    """Extracts UF from Município/UF on cover/intro pages when API metadata lacks it."""
+    pages = [
+        {"page_number": 1, "page_text": "RELATÓRIO DE AVALIAÇÃO\nBelo Horizonte/MG"},
+        {"page_number": 2, "page_text": "Órgão: Sesi\nMunicípio/UF: Belo Horizonte/MG"},
+    ]
+    assert extract_uf_from_pages(pages) == "MG"

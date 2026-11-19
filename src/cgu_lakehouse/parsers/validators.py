@@ -175,7 +175,7 @@ def parse_monetary_amount(text: str) -> Optional[float]:
 # ---------------------------------------------------------------------------
 
 RE_CNPJ_RAW = re.compile(
-    r"\b\d{2}\.?\d{3}\.?\d{3}/?\d{4}-?\d{2}\b"
+    r"\b\d{2}\.?\d{3}\.?\d{3}[./]?\d{4}-?\d{2}\b"
 )
 
 RE_CPF_LGPD = re.compile(
@@ -239,11 +239,45 @@ _CORP_SEP = r"(?:[ \t]+|[ \t]*\r?\n[ \t]*)"
 _CORP_CONN = r"(?:de|da|do|das|dos|e|em|&)"
 
 RE_COMPANY_BY_SUFFIX = re.compile(
-    rf"\b({_CORP_TOKEN}(?:{_CORP_SEP}(?:{_CORP_CONN}{_CORP_SEP})?{_CORP_TOKEN}){{0,9}})"
+    rf"\b({_CORP_TOKEN}(?:{_CORP_SEP}(?:{_CORP_CONN}{_CORP_SEP})?{_CORP_TOKEN}){{0,11}})"
     r"(?:[ \t]+|[ \t]*\r?\n[ \t]*)"
-    r"(?:LTDA\.?|Ltda\.?|LIMITADA|Limitada|S/A|S\.A\.|EIRELI|Eireli|E\.I\.R\.E\.L\.I\.?|S/S|SPE|EPP|E\.P\.P\.?)"
+    r"(?:LTDA\.?|Ltda\.?|LIMITADA|Limitada|S/A|S\.A\.|EIRELI|Eireli|E\.I\.R\.E\.L\.I\.?|S/S|SPE|EPP|E\.P\.P\.?|"
+    r"Sociedade\s+Individual\s+de\s+Advocacia|Sociedade\s+de\s+Advogados|Advogados\s+Associados|"
+    r"Auditores\s+Independentes)"
     r"(?:[ \t]+(?:ME|EPP))?(?:\b|(?<=\.))"
 )
+
+RE_PRIVATE_CORP_SUFFIX = re.compile(
+    r"\b(?:LTDA\.?|LIMITADA|S/A|S\.A\.|EIRELI|E\.I\.R\.E\.L\.I\.?|S/S|SPE|EPP|ME|"
+    r"Sociedade\s+Individual\s+de\s+Advocacia|Sociedade\s+de\s+Advogados|Auditores\s+Independentes)\b",
+    re.IGNORECASE,
+)
+
+RE_PUBLIC_ORGAN = re.compile(
+    r"^(?:"
+    r"(?:Instituto|Funda[çc][aã]o)\s+Federal(?:\s|$)|"
+    r"Funda[çc][aã]o\s+Universidade(?:\s|$)|"
+    r"Funda[çc][aã]o\s+(?:Estadual|Municipal|P[úu]blica)\b|"
+    r"Funda[çc][aã]o\s+(?:Nacional\s+(?:de\s+Sa[úu]de|dos\s+Povos|do\s+[ÍI]ndio|de\s+Artes|Biblioteca)|"
+    r"Oswaldo\s+Cruz|Casa\s+de\s+Rui\s+Barbosa|Coordena[çc][aã]o\s+de\s+Aperfei[çc]oamento|"
+    r"Alexandre\s+de\s+Gusm[ãa]o|Jorge\s+Duprat|Joaquim\s+Nabuco|Escola\s+Nacional|Cultural\s+Palmares)\b|"
+    r"Instituto\s+(?:Nacional\s+(?:do\s+Seguro\s+Social|de\s+Estudos\s+e\s+Pesquisas|de\s+Coloniza[çc][aã]o|"
+    r"da\s+Propriedade|de\s+Pesquisas|de\s+Metrologia|de\s+Tecnologia|de\s+C[âa]ncer|de\s+Traumatologia|"
+    r"de\s+Cardiologia|do\s+Meio\s+Ambiente)|"
+    r"Brasileiro\s+(?:de\s+Geografia|do\s+Meio\s+Ambiente|de\s+Inform[áa]tica|de\s+Museus|de\s+Turismo)|"
+    r"Chico\s+Mendes|do\s+Patrim[ôo]nio\s+Hist[óo]rico|Evandro\s+Chagas|Oswaldo\s+Cruz|"
+    r"de\s+Pesquisa\s+Econ[ôo]mica\s+Aplicada)\b|"
+    r"(?:Instituto|Funda[çc][aã]o|Associa[çc][aã]o|Cooperativa|Cons[oó]rcio)\s+(?:Nacional|Estadual|Municipal)\s*$"
+    r")",
+    re.IGNORECASE,
+)
+
+
+def is_public_organ_name(name: str) -> bool:
+    """Returns True if name is a Brazilian public organ, university, or federal autarchy (not a private supplier)."""
+    if not name or RE_PRIVATE_CORP_SUFFIX.search(name):
+        return False
+    return bool(RE_PUBLIC_ORGAN.search(name.strip()))
 
 RE_LEADING_COMPANY_NOISE = re.compile(
     r"^(?:"
@@ -290,6 +324,8 @@ FALSE_POSITIVE_CANONICAL = {
     "consultoria",
     "assessoria",
     "contabilidade",
+    "individual de advocacia",
+    "sociedade individual de advocacia",
 }
 
 
@@ -329,6 +365,9 @@ def clean_company_raw_name(raw: str) -> str:
 
     cleaned = RE_LEADING_COMPANY_NOISE.sub("", joined).strip(" .,-;:")
     cleaned = RE_TRAILING_PROSE_NOISE.sub("", cleaned).strip(" .,-;:")
+
+    if is_public_organ_name(cleaned):
+        return ""
 
     canon = canonicalize_company_name(cleaned)
     if canon in FALSE_POSITIVE_CANONICAL or len(canon) < 3:

@@ -9,6 +9,7 @@ from .validators import (
     clean_company_raw_name,
     classify_context_forensic,
     parse_monetary_amount,
+    is_public_organ_name,
     RE_CNPJ_RAW,
     RE_COMPANY_BY_SUFFIX,
     RE_COMPANY_BY_PREFIX,
@@ -29,6 +30,45 @@ RE_VENDOR_BEFORE_CNPJ = re.compile(
 )
 
 RE_CLEAN_CELL_VENDOR = re.compile(r"^(?:\d{1,2}\s*[-–—.]\s*|\d+(?:\.\d+)+\.?\s*)")
+
+RE_SAME_CELL_CNPJ_LABEL = re.compile(
+    r"[\s(\[,;\-–—]*(?:inscrit[ao]\s+no\s+)?(?:CNPJ(?:/MF)?|CPF)?\s*(?:n[º°o.]?)?\s*:?\s*$",
+    re.IGNORECASE,
+)
+
+
+def _extract_vendor_from_same_cell(cell_str: str, cnpj_start: int) -> Optional[str]:
+    """
+    Extracts vendor name located inside the SAME table cell immediately before '(CNPJ: ...)'
+    (e.g. 'Rafael Boreli Advogados (CNPJ: 41.278.034/0001-20)' -> 'Rafael Boreli Advogados').
+    """
+    prefix = cell_str[:cnpj_start]
+    if not prefix or not prefix.strip():
+        return None
+
+    # If previous CNPJ exists in the same cell, slice after its closing parenthesis or delimiter
+    prev_cnpjs = list(RE_CNPJ_RAW.finditer(prefix))
+    if prev_cnpjs:
+        prefix = prefix[prev_cnpjs[-1].end():].lstrip(" )];,.-–—\n")
+
+    # Strip trailing '(CNPJ:' or 'inscrito no CNPJ nº'
+    candidate = RE_SAME_CELL_CNPJ_LABEL.sub("", prefix).strip(" ([,.;:-–—")
+    if not candidate or len(candidate) < 4:
+        return None
+
+    # Take last line/segment if cell has unrelated header lines
+    candidate = RE_CLEAN_CELL_VENDOR.sub("", candidate).strip(" –—-.,;:")
+    candidate = re.sub(r"\s+", " ", candidate).strip()
+
+    if len(candidate) < 4 or re.match(r"^[\d.,/\-\sR$%]+$", candidate):
+        return None
+    if re.match(r"^(?:CNPJ|CPF|Razão\s+Social|Empresa|Fornecedor|Beneficiário)$", candidate, re.IGNORECASE):
+        return None
+    if is_public_organ_name(candidate):
+        return None
+
+    cleaned = clean_company_raw_name(candidate)
+    return cleaned if cleaned else candidate
 
 
 def _extract_vendor_from_table_row(
@@ -153,7 +193,9 @@ def resolve_and_enrich_report_entities(
                     raw_cnpj = m_cnpj.group(0)
                     status, digits, root, conf = extract_cnpj_info(raw_cnpj)
                     if status in ("CNPJ", "CNPJ_DIGITO_DIVERGENTE"):
-                        vendor_name = _extract_vendor_from_table_row(row_cells, headers, col_idx)
+                        vendor_name = _extract_vendor_from_same_cell(cell_str, m_cnpj.start())
+                        if not vendor_name:
+                            vendor_name = _extract_vendor_from_table_row(row_cells, headers, col_idx)
                         canon = canonicalize_company_name(vendor_name) if vendor_name else None
                         all_raw.append({
                             "report_id": report_id,
@@ -204,24 +246,43 @@ def resolve_and_enrich_report_entities(
             ctx = c_ent.get("context_snippet") or ""
             # If snippet contains more than 1 CNPJ, it is a dense list/table; rely on TABLE_CELL or immediate adjacency
             cnpjs_in_ctx = RE_CNPJ_RAW.findall(ctx)
-            if not c_ent.get("entity_name") and len(cnpjs_in_ctx) <= 1:
-                for r_ent in companies:
-                    r_name = r_ent.get("entity_name") or ""
-                    if r_name and (r_name in ctx or (r_ent.get("canonical_name") or "") in canonicalize_company_name(ctx)):
-                        c_ent["entity_name"] = r_name
-                        c_ent["canonical_name"] = r_ent["canonical_name"]
-                        if not r_ent.get("cnpj_root"):
-                            r_ent["cnpj_root"] = c_ent["cnpj_root"]
-                        break
-
-            # Fallback regex immediately before this specific CNPJ
             if not c_ent.get("entity_name") and ctx:
-                m_v = RE_VENDOR_BEFORE_CNPJ.search(ctx)
+                # 2a. Check immediate vendor name right before this CNPJ in ctx
+                raw_c = c_ent.get("raw_value") or ""
+                c_pos = ctx.find(raw_c) if raw_c else -1
+                pre_ctx = ctx[:c_pos] if c_pos > 0 else ctx
+                # Keep only the local sentence before the CNPJ to avoid cross-sentence bleeding
+                local_clause = re.split(r"[.;]\s+(?=[A-ZÀ-Ÿ])", pre_ctx)[-1]
+                m_v = RE_VENDOR_BEFORE_CNPJ.search(local_clause + " CNPJ")
                 if m_v:
                     cleaned_v = clean_company_raw_name(m_v.group(1))
                     if cleaned_v and not RE_CNPJ_RAW.search(cleaned_v):
                         c_ent["entity_name"] = cleaned_v
                         c_ent["canonical_name"] = canonicalize_company_name(cleaned_v)
+
+            if not c_ent.get("entity_name") and len(cnpjs_in_ctx) <= 1 and ctx:
+                # 2b. Match closest RAZAO_SOCIAL in local prose before/around CNPJ
+                raw_c = c_ent.get("raw_value") or ""
+                c_pos = ctx.find(raw_c) if raw_c else len(ctx) // 2
+                local_ctx = re.split(r"\.\s+(?=[A-ZÀ-Ÿ])", ctx[:c_pos])[-1] + ctx[c_pos:]
+                best_r = None
+                best_dist = 10**9
+                for r_ent in companies:
+                    r_name = r_ent.get("entity_name") or ""
+                    r_canon = r_ent.get("canonical_name") or ""
+                    pos = local_ctx.find(r_name) if r_name else -1
+                    if pos == -1 and r_canon and r_canon in canonicalize_company_name(local_ctx):
+                        pos = len(local_ctx) // 2
+                    if pos != -1:
+                        dist = abs(len(re.split(r"\.\s+(?=[A-ZÀ-Ÿ])", ctx[:c_pos])[-1]) - pos)
+                        if dist < best_dist:
+                            best_dist = dist
+                            best_r = r_ent
+                if best_r:
+                    c_ent["entity_name"] = best_r["entity_name"]
+                    c_ent["canonical_name"] = best_r["canonical_name"]
+                    if not best_r.get("cnpj_root"):
+                        best_r["cnpj_root"] = c_ent["cnpj_root"]
 
     # -----------------------------------------------------------------------
     # Step 3: Build Report-Wide Canonical Knowledge Dictionary & Propagate
@@ -304,4 +365,35 @@ def resolve_and_enrich_report_entities(
             if (ent.get("monetary_amount_brl") or 0.0) > (existing.get("monetary_amount_brl") or 0.0):
                 existing["monetary_amount_brl"] = ent["monetary_amount_brl"]
 
-    return list(dedup_map.values())
+    # Step 4b: Same-page RAZAO_SOCIAL strict prefix/substring collapse
+    # (e.g. drops 'Fundação Estadual de Planejamento Metropolitano' when '... e Estadual' exists on same page)
+    final_list: List[Dict[str, Any]] = []
+    razao_by_page: Dict[int, List[Dict[str, Any]]] = {}
+    for item in dedup_map.values():
+        if item["entity_type"] == "RAZAO_SOCIAL" and item.get("canonical_name"):
+            razao_by_page.setdefault(item["page_number"], []).append(item)
+        else:
+            final_list.append(item)
+
+    for p_num, r_items in razao_by_page.items():
+        # Sort longest canonical_name first
+        r_sorted = sorted(r_items, key=lambda x: len(x["canonical_name"]), reverse=True)
+        kept: List[Dict[str, Any]] = []
+        for item in r_sorted:
+            c = item["canonical_name"]
+            parent = next(
+                (k for k in kept if k["canonical_name"].startswith(c + " ") or (" " + c + " ") in (" " + k["canonical_name"] + " ")),
+                None,
+            )
+            if parent is not None:
+                if not parent.get("cnpj_root") and item.get("cnpj_root"):
+                    parent["cnpj_root"] = item["cnpj_root"]
+                if ROLE_PRIORITY.get(item["entity_role"], 0) > ROLE_PRIORITY.get(parent["entity_role"], 0):
+                    parent["entity_role"] = item["entity_role"]
+                    parent["infraction_category"] = item["infraction_category"]
+                    parent["bracc_trail_group"] = item["bracc_trail_group"]
+            else:
+                kept.append(item)
+        final_list.extend(kept)
+
+    return final_list

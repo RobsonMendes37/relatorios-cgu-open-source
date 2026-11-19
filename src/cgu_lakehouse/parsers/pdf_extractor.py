@@ -44,6 +44,37 @@ from ..config import EMBEDDING_DIM, EMBEDDING_MODEL_NAME
 from ..database.db import ensure_schema_migrations
 
 
+VALID_BR_UFS = {
+    "AC", "AL", "AP", "AM", "BA", "CE", "DF", "ES", "GO", "MA", "MT", "MS", "MG",
+    "PA", "PB", "PR", "PE", "PI", "RJ", "RN", "RS", "RO", "RR", "SC", "SP", "SE", "TO",
+}
+RE_MUNICIPIO_UF = re.compile(
+    r"Munic[ií]pio\s*/\s*UF\s*:\s*[^/\n]{2,60}/\s*([A-Z]{2})\b",
+    re.IGNORECASE,
+)
+RE_COVER_CIDADE_UF = re.compile(
+    r"\b[A-ZÀ-Ÿ][a-zà-ÿ]+(?:\s+(?:de|da|do|das|dos|[A-ZÀ-Ÿ][a-zà-ÿ]+)){0,4}/([A-Z]{2})\b"
+)
+
+
+def extract_uf_from_pages(parsed_pages: List[Dict[str, Any]]) -> Optional[str]:
+    """Extracts the 2-letter Brazilian UF from cover/intro pages when API metadata is missing."""
+    for p in parsed_pages[:3]:
+        txt = p.get("page_text") or ""
+        m = RE_MUNICIPIO_UF.search(txt)
+        if m:
+            uf = m.group(1).upper()
+            if uf in VALID_BR_UFS:
+                return uf
+    for p in parsed_pages[:2]:
+        txt = p.get("page_text") or ""
+        for m in RE_COVER_CIDADE_UF.finditer(txt):
+            uf = m.group(1).upper()
+            if uf in VALID_BR_UFS:
+                return uf
+    return None
+
+
 def extract_entities_from_page_text(
     text: str,
     page_num: int,
@@ -561,7 +592,10 @@ def process_pdf_report(
             )
 
     # Build full report publication-grade Markdown
+    inferred_uf = (rep_row["uf"] if rep_row and rep_row["uf"] else None) or extract_uf_from_pages(parsed_pages)
     report_meta = dict(rep_row) if rep_row else {"id": report_id, "title": report_title, "audited_unit": audited_unit}
+    if inferred_uf:
+        report_meta["uf"] = inferred_uf
     report_meta["page_count"] = total_pages
     full_markdown = build_full_report_markdown(report_meta, sections, resolved_entities)
 
@@ -579,6 +613,7 @@ def process_pdf_report(
             has_confirmed_irregularity = ?,
             max_damage_brl = ?,
             full_markdown = ?,
+            uf = COALESCE(NULLIF(uf, ''), ?),
             status = 'INDEXED',
             parsed_at = CURRENT_TIMESTAMP
         WHERE id = ?
@@ -594,6 +629,7 @@ def process_pdf_report(
             has_confirmed_irregularity,
             round(max_damage_brl, 2),
             full_markdown,
+            inferred_uf,
             report_id,
         ),
     )
