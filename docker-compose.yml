@@ -1,0 +1,30 @@
+services:
+  api:
+    build: .
+    container_name: cgu-lakehouse-api
+    ports:
+      - "8000:8000"
+    volumes:
+      - ./data:/app/data
+    environment:
+      - CGU_DATA_DIR=/app/data
+      - CGU_DB_PATH=/app/data/cgu_lakehouse.db
+      - CGU_PDF_DIR=/app/data/pdfs
+      - GEMINI_API_KEY=${GEMINI_API_KEY:-}
+    command: ["python3", "-m", "cgu_lakehouse.cli", "serve", "--host", "0.0.0.0", "--port", "8000"]
+    restart: unless-stopped
+
+  worker:
+    build: .
+    container_name: cgu-lakehouse-worker
+    volumes:
+      - ./data:/app/data
+    environment:
+      - CGU_DATA_DIR=/app/data
+      - CGU_DB_PATH=/app/data/cgu_lakehouse.db
+      - CGU_PDF_DIR=/app/data/pdfs
+      - GEMINI_API_KEY=${GEMINI_API_KEY:-}
+    command: ["python3", "-m", "cgu_lakehouse.cli", "worker", "--batch-size", "10"]
+    restart: unless-stopped
+    depends_on:
+      - api

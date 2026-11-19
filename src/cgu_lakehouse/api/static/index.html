@@ -1,0 +1,328 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>CGU Audit Lakehouse — Plataforma Forense</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script>
+        tailwind.config = {
+            theme: {
+                extend: {
+                    colors: {
+                        slate: {
+                            850: '#151f32',
+                            900: '#0f172a',
+                            950: '#090d16',
+                        },
+                        blue: {
+                            500: '#0284c7',
+                            600: '#2563eb',
+                            700: '#1d4ed8',
+                        },
+                        emerald: {
+                            500: '#10b981',
+                            600: '#059669',
+                        },
+                        amber: {
+                            500: '#f59e0b',
+                            600: '#d97706',
+                        },
+                        red: {
+                            500: '#ef4444',
+                            600: '#dc2626',
+                        }
+                    }
+                }
+            }
+        }
+    </script>
+    <style>
+        body {
+            background-color: #090d16;
+            color: #f1f5f9;
+            font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+        }
+    </style>
+</head>
+<body class="min-h-screen flex flex-col">
+
+    <!-- Top Navigation -->
+    <header class="bg-slate-900 border-b border-slate-800 px-6 py-4 flex items-center justify-between sticky top-0 z-50">
+        <div class="flex items-center space-x-3">
+            <div class="w-9 h-9 rounded bg-blue-600 flex items-center justify-center font-bold text-white shadow-lg shadow-blue-500/20">
+                CGU
+            </div>
+            <div>
+                <h1 class="text-lg font-bold tracking-tight text-white flex items-center space-x-2">
+                    <span>Audit Lakehouse Forense</span>
+                    <span class="text-xs font-semibold px-2 py-0.5 rounded bg-emerald-500/10 text-emerald-400 border border-emerald-500/20">v4 Palantir</span>
+                </h1>
+                <p class="text-xs text-slate-400">Plataforma de Auditoria Automatizada & Descoberta Reversa</p>
+            </div>
+        </div>
+
+        <div class="flex items-center space-x-4">
+            <span class="inline-flex items-center text-xs text-slate-400">
+                <span class="w-2 h-2 rounded-full bg-emerald-500 mr-2 animate-pulse"></span>
+                SQLite WAL Ativo
+            </span>
+            <a href="/docs" target="_blank" class="text-xs text-slate-300 hover:text-white bg-slate-800 hover:bg-slate-700 px-3 py-1.5 rounded border border-slate-700 transition">
+                Swagger API
+            </a>
+        </div>
+    </header>
+
+    <!-- Main Container -->
+    <main class="flex-1 max-w-7xl w-full mx-auto p-6 space-y-6">
+
+        <!-- Metrics Dashboard Cards -->
+        <div class="grid grid-cols-2 md:grid-cols-6 gap-4" id="stats-grid">
+            <div class="bg-slate-900 border border-slate-800 rounded-lg p-4">
+                <div class="text-xs text-slate-400 font-medium">Total Relatórios</div>
+                <div class="text-2xl font-bold text-white mt-1" id="stat-total">-</div>
+            </div>
+            <div class="bg-slate-900 border border-slate-800 rounded-lg p-4">
+                <div class="text-xs text-slate-400 font-medium">Indexados (6 Níveis)</div>
+                <div class="text-2xl font-bold text-blue-500 mt-1" id="stat-indexed">-</div>
+            </div>
+            <div class="bg-slate-900 border border-slate-800 rounded-lg p-4">
+                <div class="text-xs text-slate-400 font-medium">Entidades Forenses</div>
+                <div class="text-2xl font-bold text-emerald-400 mt-1" id="stat-entities">-</div>
+            </div>
+            <div class="bg-slate-900 border border-slate-800 rounded-lg p-4">
+                <div class="text-xs text-slate-400 font-medium">Tabelas Estruturadas</div>
+                <div class="text-2xl font-bold text-white mt-1" id="stat-tables">-</div>
+            </div>
+            <div class="bg-slate-900 border border-slate-800 rounded-lg p-4">
+                <div class="text-xs text-slate-400 font-medium">Auto-Cura (Healed)</div>
+                <div class="text-2xl font-bold text-amber-500 mt-1" id="stat-healed">-</div>
+            </div>
+            <div class="bg-slate-900 border border-slate-800 rounded-lg p-4">
+                <div class="text-xs text-slate-400 font-medium">Quality Score Médio</div>
+                <div class="text-2xl font-bold text-emerald-500 mt-1" id="stat-quality">-</div>
+            </div>
+        </div>
+
+        <!-- Forensic Modules Tabs -->
+        <div class="bg-slate-900 border border-slate-800 rounded-lg p-6 space-y-6">
+            <div class="border-b border-slate-800 flex space-x-6">
+                <button onclick="switchTab('crosscheck')" id="tab-btn-crosscheck" class="pb-3 text-sm font-semibold border-b-2 border-blue-500 text-blue-400">
+                    Cruzamento Quádruplo BR-ACC
+                </button>
+                <button onclick="switchTab('hybrid')" id="tab-btn-hybrid" class="pb-3 text-sm font-medium text-slate-400 hover:text-slate-200">
+                    Busca Híbrida (BM25 + Vetores)
+                </button>
+                <button onclick="switchTab('reports')" id="tab-btn-reports" class="pb-3 text-sm font-medium text-slate-400 hover:text-slate-200">
+                    Acervo de Relatórios
+                </button>
+            </div>
+
+            <!-- Tab 1: Cross-Check -->
+            <div id="tab-crosscheck" class="space-y-4">
+                <p class="text-xs text-slate-400">
+                    O cruzamento forense opera em 4 camadas: <strong>1. CNPJ Exato</strong>, <strong>2. Raiz CNPJ (8 dígitos)</strong> para matriz/filiais e divergências, <strong>3. Razão Social Canônica</strong> e <strong>4. Busca Reversa FTS5 + Contratos</strong>.
+                </p>
+
+                <div class="grid grid-cols-1 md:grid-cols-3 gap-3">
+                    <input type="text" id="cc-cnpj" placeholder="CNPJ (ex: 00.000.000/0001-91)" class="bg-slate-950 border border-slate-800 rounded px-3 py-2 text-sm text-white focus:outline-none focus:border-blue-500">
+                    <input type="text" id="cc-name" placeholder="Razão Social (ex: BETA ENGENHARIA LTDA)" class="bg-slate-950 border border-slate-800 rounded px-3 py-2 text-sm text-white focus:outline-none focus:border-blue-500">
+                    <input type="text" id="cc-contract" placeholder="Nº Contrato / Pregão (opcional)" class="bg-slate-950 border border-slate-800 rounded px-3 py-2 text-sm text-white focus:outline-none focus:border-blue-500">
+                </div>
+
+                <div class="flex items-center justify-between">
+                    <label class="flex items-center space-x-2 text-xs text-slate-300">
+                        <input type="checkbox" id="cc-reverse" checked class="rounded bg-slate-950 border-slate-800 text-blue-600 focus:ring-0">
+                        <span>Ativar Busca Reversa FTS5 no Dicionário BR-ACC</span>
+                    </label>
+                    <button onclick="runCrossCheck()" class="bg-blue-600 hover:bg-blue-700 text-white text-sm font-semibold px-5 py-2 rounded shadow transition">
+                        Executar Cruzamento Forense
+                    </button>
+                </div>
+
+                <div id="cc-results" class="mt-4 space-y-3 hidden">
+                    <h3 class="text-xs font-bold uppercase tracking-wider text-slate-400">Resultados da Análise Cruzada</h3>
+                    <div id="cc-results-list" class="space-y-2"></div>
+                </div>
+            </div>
+
+            <!-- Tab 2: Hybrid Search -->
+            <div id="tab-hybrid" class="space-y-4 hidden">
+                <div class="flex space-x-3">
+                    <input type="text" id="search-query" placeholder="Busque por termos, fraudes, sobrepreço em obras, tipologias..." class="flex-1 bg-slate-950 border border-slate-800 rounded px-3 py-2 text-sm text-white focus:outline-none focus:border-blue-500">
+                    <button onclick="runSearch()" class="bg-blue-600 hover:bg-blue-700 text-white text-sm font-semibold px-5 py-2 rounded transition">
+                        Buscar (BM25 + Vetorial)
+                    </button>
+                </div>
+                <div id="search-results" class="space-y-3 mt-4"></div>
+            </div>
+
+            <!-- Tab 3: Reports List -->
+            <div id="tab-reports" class="space-y-4 hidden">
+                <div class="flex justify-between items-center">
+                    <div class="flex space-x-3">
+                        <input type="text" id="filter-uf" placeholder="UF" class="w-20 bg-slate-950 border border-slate-800 rounded px-3 py-1.5 text-xs text-white">
+                        <input type="number" id="filter-year" placeholder="Ano" class="w-24 bg-slate-950 border border-slate-800 rounded px-3 py-1.5 text-xs text-white">
+                        <button onclick="loadReports()" class="bg-slate-800 hover:bg-slate-700 text-white text-xs px-3 py-1.5 rounded border border-slate-700">Filtrar</button>
+                    </div>
+                </div>
+
+                <div class="overflow-x-auto border border-slate-800 rounded">
+                    <table class="w-full text-left text-xs text-slate-300">
+                        <thead class="bg-slate-850 text-slate-400 uppercase font-semibold border-b border-slate-800">
+                            <tr>
+                                <th class="p-3">ID / Ext</th>
+                                <th class="p-3">Título / Unidade Auditada</th>
+                                <th class="p-3">UF</th>
+                                <th class="p-3">Ano</th>
+                                <th class="p-3">Páginas</th>
+                                <th class="p-3">Score</th>
+                                <th class="p-3">Status</th>
+                            </tr>
+                        </thead>
+                        <tbody id="reports-table-body" class="divide-y divide-slate-800">
+                            <tr><td colspan="7" class="p-4 text-center text-slate-500">Carregando relatórios...</td></tr>
+                        </tbody>
+                    </table>
+                </div>
+            </div>
+        </div>
+    </main>
+
+    <!-- Footer -->
+    <footer class="bg-slate-900 border-t border-slate-800 py-3 text-center text-xs text-slate-500">
+        CGU Audit Lakehouse — Plataforma Forense Integrada ao BR-ACC & Big Data
+    </footer>
+
+    <!-- Interactive Scripts -->
+    <script>
+        function switchTab(tab) {
+            ['crosscheck', 'hybrid', 'reports'].forEach(t => {
+                document.getElementById(`tab-${t}`).classList.add('hidden');
+                document.getElementById(`tab-btn-${t}`).className = 'pb-3 text-sm font-medium text-slate-400 hover:text-slate-200';
+            });
+            document.getElementById(`tab-${tab}`).classList.remove('hidden');
+            document.getElementById(`tab-btn-${tab}`).className = 'pb-3 text-sm font-semibold border-b-2 border-blue-500 text-blue-400';
+            if (tab === 'reports') loadReports();
+        }
+
+        async function fetchStats() {
+            try {
+                const res = await fetch('/api/v1/stats');
+                const data = await res.json();
+                document.getElementById('stat-total').innerText = data.total_reports || 0;
+                document.getElementById('stat-indexed').innerText = data.indexed_reports || 0;
+                document.getElementById('stat-entities').innerText = data.total_entities || 0;
+                document.getElementById('stat-tables').innerText = data.total_tables || 0;
+                document.getElementById('stat-healed').innerText = data.self_healed_reports || 0;
+                document.getElementById('stat-quality').innerText = (data.average_quality_score || 100) + '%';
+            } catch (err) {
+                console.error(err);
+            }
+        }
+
+        async function runCrossCheck() {
+            const cnpj = document.getElementById('cc-cnpj').value.trim();
+            const name = document.getElementById('cc-name').value.trim();
+            const contract = document.getElementById('cc-contract').value.trim();
+            const rev = document.getElementById('cc-reverse').checked;
+
+            if (!cnpj && !name && !contract) {
+                alert('Informe ao menos CNPJ, Razão Social ou Contrato');
+                return;
+            }
+
+            const payload = {
+                vendors: [{ cnpj, name, contract_number: contract }],
+                enable_reverse_fts: rev
+            };
+
+            const res = await fetch('/api/v1/forensic/cross-check', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify(payload)
+            });
+            const data = await res.json();
+            const container = document.getElementById('cc-results-list');
+            container.innerHTML = '';
+            document.getElementById('cc-results').classList.remove('hidden');
+
+            const resultItem = data.results[0];
+            if (!resultItem || resultItem.match_count === 0) {
+                container.innerHTML = '<div class="p-3 bg-slate-950 border border-slate-800 rounded text-xs text-slate-400">Nenhum achado ou citação desabonadora encontrada nas 4 camadas.</div>';
+                return;
+            }
+
+            resultItem.matches.forEach(m => {
+                const div = document.createElement('div');
+                div.className = 'p-3 bg-slate-950 border border-slate-800 rounded space-y-1';
+                div.innerHTML = `
+                    <div class="flex justify-between items-center text-xs">
+                        <span class="font-bold text-blue-400">${m.match_layer}</span>
+                        <span class="text-slate-400">Relatório #${m.report_id} (Pág. ${m.page_number})</span>
+                    </div>
+                    <div class="text-sm font-semibold text-white">${m.report_title}</div>
+                    <div class="text-xs text-slate-400">Unidade: ${m.audited_unit || 'N/A'} | Tipologia: <span class="text-amber-400 font-medium">${m.infraction_category}</span></div>
+                    <div class="text-xs text-slate-300 mt-1 italic border-l-2 border-slate-700 pl-2">"${m.snippet || ''}"</div>
+                `;
+                container.appendChild(div);
+            });
+        }
+
+        async function runSearch() {
+            const query = document.getElementById('search-query').value.trim();
+            if (!query) return;
+            const res = await fetch('/api/v1/search/hybrid', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ query, limit: 10 })
+            });
+            const data = await res.json();
+            const list = document.getElementById('search-results');
+            list.innerHTML = '';
+
+            data.results.forEach(r => {
+                const div = document.createElement('div');
+                div.className = 'p-4 bg-slate-950 border border-slate-800 rounded space-y-1';
+                div.innerHTML = `
+                    <div class="flex justify-between text-xs text-slate-400">
+                        <span>Relatório #${r.report_id}</span>
+                        <span class="text-emerald-400 font-bold">RRF Score: ${r.rrf_score}</span>
+                    </div>
+                    <div class="text-sm font-bold text-white">${r.title || 'Sem título'}</div>
+                    <div class="text-xs text-slate-400">${r.audited_unit || ''}</div>
+                    <p class="text-xs text-slate-300 mt-2">${r.snippet || ''}...</p>
+                `;
+                list.appendChild(div);
+            });
+        }
+
+        async function loadReports() {
+            const res = await fetch('/api/v1/reports?limit=20');
+            const json = await res.json();
+            const tbody = document.getElementById('reports-table-body');
+            tbody.innerHTML = '';
+
+            json.data.forEach(rep => {
+                const tr = document.createElement('tr');
+                tr.className = 'hover:bg-slate-800/50 transition';
+                tr.innerHTML = `
+                    <td class="p-3 font-mono font-bold text-blue-400">${rep.id}</td>
+                    <td class="p-3">
+                        <div class="text-white font-medium">${rep.title}</div>
+                        <div class="text-slate-400">${rep.audited_unit || ''}</div>
+                    </td>
+                    <td class="p-3">${rep.uf || '-'}</td>
+                    <td class="p-3">${rep.published_year || '-'}</td>
+                    <td class="p-3">${rep.page_count}</td>
+                    <td class="p-3 font-semibold ${rep.quality_score >= 80 ? 'text-emerald-400' : 'text-amber-400'}">${rep.quality_score}%</td>
+                    <td class="p-3"><span class="px-2 py-0.5 rounded text-[10px] font-semibold bg-slate-800 text-slate-300 border border-slate-700">${rep.status}</span></td>
+                `;
+                tbody.appendChild(tr);
+            });
+        }
+
+        fetchStats();
+    </script>
+</body>
+</html>
