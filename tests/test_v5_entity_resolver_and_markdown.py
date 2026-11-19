@@ -7,6 +7,7 @@ from src.cgu_lakehouse.parsers.validators import (
     clean_company_raw_name,
     canonicalize_company_name,
     extract_cnpj_info,
+    classify_context_forensic,
 )
 from src.cgu_lakehouse.parsers.pdf_extractor import extract_uf_from_pages, extract_entities_from_page_text
 from src.cgu_lakehouse.parsers.section_detector import detect_toc_page, classify_page_section
@@ -200,3 +201,17 @@ def test_extract_uf_from_cover_pages():
         {"page_number": 2, "page_text": "Órgão: Sesi\nMunicípio/UF: Belo Horizonte/MG"},
     ]
     assert extract_uf_from_pages(pages) == "MG"
+
+
+def test_refined_typologies_and_trailing_noise():
+    """ALICE methodology mention alone is CONTEXTO_GERAL; capital social inadequado is ALVO_ACHADO; CT prefix and prose noise stripped."""
+    role1, cat1, _, _ = classify_context_forensic("Avaliação conforme metodologia do sistema ALICE, sem situações de risco.")
+    assert role1 == "CONTEXTO_GERAL"
+
+    role2, cat2, trail2, _ = classify_context_forensic("Empresa participante com composição inadequada de capital social.")
+    assert role2 == "ALVO_ACHADO"
+    assert cat2 == "IRREGULARIDADE_FISCAL_TRABALHISTA"
+    assert trail2 == "TRILHA_HABILITACAO_FISCAL"
+
+    assert clean_company_raw_name("CT nº 100/13 – Consórcio ETE UNA Belém") == "Consórcio ETE UNA Belém"
+    assert clean_company_raw_name("participação de duas empresas") == ""

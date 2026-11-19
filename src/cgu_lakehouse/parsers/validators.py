@@ -285,6 +285,7 @@ RE_LEADING_COMPANY_NOISE = re.compile(
     r"(?:\d{1,2}\.\d{1,2}(?:\.\d{1,2})?\.?\s+[A-ZÀ-Ÿ][a-zà-ÿ]+(?:\s+(?:de|da|do)\s+[a-zà-ÿ]+)*\s+)|"
     r"(?:\d{1,2}[./]\d{1,2}[./]\d{2,4}\s+)|"
     r"(?:(?:19|20)\d{2}\s+)|"
+    r"(?:(?:CT|CRT|Contrato)\s*(?:n[º°o.]?\s*)?\d+/\d{2,4}\s*[-–—]\s*)|"
     r"(?:\d{1,3}(?:\.\d{1,3})*\.?\s+)|"
     r"(?:Contratos?\s+firmados?\s+com\s+a\s+empresa\s+)|"
     r"(?:Valor\s+proposto\s+(?:pela\s+)?(?:empresa\s+)?)|"
@@ -299,7 +300,8 @@ RE_LEADING_COMPANY_NOISE = re.compile(
 )
 
 RE_TRAILING_PROSE_NOISE = re.compile(
-    r"\s+(?:Trecho\b.*|firmado\s+entre.*|no\s+valor\s+de.*|inscrit[ao]\s+no\s+CNPJ.*)$",
+    r"\s+(?:Trecho\b.*|firmado\s+entre.*|no\s+valor\s+de.*|inscrit[ao]\s+no\s+CNPJ.*|"
+    r"(?:apresentou|informou|protocolou|executou|firmou|manifestou|solicitou|recebeu)\b.*)$",
     re.IGNORECASE,
 )
 
@@ -326,6 +328,8 @@ FALSE_POSITIVE_CANONICAL = {
     "contabilidade",
     "individual de advocacia",
     "sociedade individual de advocacia",
+    "participacao de duas empresas",
+    "duas empresas",
 }
 
 
@@ -409,7 +413,8 @@ def detect_negation(sentence: str) -> bool:
 
 TYPOLOGY_RULES = [
     (
-        r"sobrepre[çc]o|superfatur(?:ado|amento)|pre[çc]o\s+(?:excessivo|inexequ[ií]vel|superior|incompat[ií]vel)|bdi\s+excessivo",
+        r"sobrepre[çc]o|superfatur(?:ado|amento)|pre[çc]o\s+(?:excessivo|inexequ[ií]vel|superior|incompat[ií]vel)|bdi\s+excessivo|"
+        r"acima\s+do\s+(?:pre[çc]o\s+de\s+mercado|referencial|sinapi|sicro)",
         "SUPERFATURAMENTO_SOBREPRECO",
         "TRILHA_SOBREPRECO_SUPERFATURAMENTO",
     ),
@@ -429,7 +434,8 @@ TYPOLOGY_RULES = [
         "TRILHA_EXECUCAO_CONTRATUAL",
     ),
     (
-        r"pagamento\s+(?:sem\s+comprova[çc][aã]o|antecipado|indevido)|aus[eê]ncia\s+de\s+liquida[çc][aã]o|servi[çc]o\s+n[aã]o\s+prestado|falta\s+de\s+nota\s+fiscal",
+        r"pagamento\s+(?:sem\s+comprova[çc][aã]o|antecipado|indevido)|aus[eê]ncia\s+de\s+liquida[çc][aã]o|servi[çc]o\s+n[aã]o\s+prestado|falta\s+de\s+nota\s+fiscal|"
+        r"(?:dano|preju[ií]zo)\s+ao\s+er[áa]rio|despesa\s+sem\s+(?:lastro|cobertura\s+contratual)|glosa\s+de\s+despesa",
         "PAGAMENTO_SEM_COMPROVACAO",
         "TRILHA_LIQUIDACAO_PAGAMENTO",
     ),
@@ -444,7 +450,8 @@ TYPOLOGY_RULES = [
         "TRILHA_DISPENSA_INEXIGIBILIDADE",
     ),
     (
-        r"irregularidade\s+fiscal|trabalhista|cnd\s+vencida|d[eé]bito\s+com\s+fgts|falta\s+de\s+recolhimento",
+        r"irregularidade\s+fiscal|trabalhista|cnd\s+vencida|d[eé]bito\s+com\s+fgts|falta\s+de\s+recolhimento|"
+        r"composi[çc][aã]o\s+inadequada\s+de\s+capital\s+social|capital\s+social\s+inadequad|habilita[çc][aã]o\s+econ[ôo]mic[ao]\s+irregular|patrim[ôo]nio\s+l[ií]quido\s+insuficiente",
         "IRREGULARIDADE_FISCAL_TRABALHISTA",
         "TRILHA_HABILITACAO_FISCAL",
     ),
@@ -469,7 +476,7 @@ TYPOLOGY_RULES = [
         "TRILHA_CONVENIOS_TERMOS",
     ),
     (
-        r"alice|rob[oô]\s+alice|auditoria\s+automatizada\s+comprasnet",
+        r"(?:alerta|apontamento|achado)\s+(?:do\s+)?(?:sistema\s+)?alice|rob[oô]\s+alice.*?(?:risco|irregular|sobrepre|ind[ií]cio)|auditoria\s+automatizada\s+comprasnet",
         "ALICE_IRREGULARIDADE",
         "TRILHA_ALICE_COMPRASNET",
     ),

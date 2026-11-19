@@ -29,7 +29,10 @@ RE_VENDOR_BEFORE_CNPJ = re.compile(
     re.IGNORECASE,
 )
 
-RE_CLEAN_CELL_VENDOR = re.compile(r"^(?:\d{1,2}\s*[-–—.]\s*|\d+(?:\.\d+)+\.?\s*)")
+RE_CLEAN_CELL_VENDOR = re.compile(
+    r"^(?:\d{1,2}\s*[-–—.]\s*|\d+(?:\.\d+)+\.?\s*|(?:CT|CRT|Contrato)\s*(?:n[º°o.]?\s*)?\d+/\d{2,4}\s*[-–—]\s*)",
+    re.IGNORECASE,
+)
 
 RE_SAME_CELL_CNPJ_LABEL = re.compile(
     r"[\s(\[,;\-–—]*(?:inscrit[ao]\s+no\s+)?(?:CNPJ(?:/MF)?|CPF)?\s*(?:n[º°o.]?)?\s*:?\s*$",
