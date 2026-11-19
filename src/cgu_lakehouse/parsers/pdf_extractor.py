@@ -5,6 +5,7 @@ import re
 import json
 import hashlib
 import sqlite3
+import unicodedata
 from pathlib import Path
 from typing import Dict, Any, List, Optional
 import fitz  # PyMuPDF
@@ -48,17 +49,127 @@ VALID_BR_UFS = {
     "AC", "AL", "AP", "AM", "BA", "CE", "DF", "ES", "GO", "MA", "MT", "MS", "MG",
     "PA", "PB", "PR", "PE", "PI", "RJ", "RN", "RS", "RO", "RR", "SC", "SP", "SE", "TO",
 }
+BR_STATE_NAMES_TO_UF: Dict[str, str] = {
+    "acre": "AC",
+    "alagoas": "AL",
+    "amapá": "AP",
+    "amapa": "AP",
+    "amazonas": "AM",
+    "bahia": "BA",
+    "ceará": "CE",
+    "ceara": "CE",
+    "distrito federal": "DF",
+    "espírito santo": "ES",
+    "espirito santo": "ES",
+    "goiás": "GO",
+    "goias": "GO",
+    "maranhão": "MA",
+    "maranhao": "MA",
+    "mato grosso do sul": "MS",
+    "mato grosso": "MT",
+    "minas gerais": "MG",
+    "pará": "PA",
+    "paraíba": "PB",
+    "paraiba": "PB",
+    "paraná": "PR",
+    "parana": "PR",
+    "pernambuco": "PE",
+    "piauí": "PI",
+    "piaui": "PI",
+    "rio de janeiro": "RJ",
+    "rio grande do norte": "RN",
+    "rio grande do sul": "RS",
+    "rondônia": "RO",
+    "rondonia": "RO",
+    "roraima": "RR",
+    "santa catarina": "SC",
+    "são paulo": "SP",
+    "sao paulo": "SP",
+    "sergipe": "SE",
+    "tocantins": "TO",
+}
+# Note: bare "para" without accent is intentionally excluded outside explicit "Estado do ..."
+# to avoid matching the Portuguese preposition "para".
+_ACCENTED_STATE_NAMES_ORDERED = [
+    ("mato grosso do sul", "MS"),
+    ("rio grande do norte", "RN"),
+    ("rio grande do sul", "RS"),
+    ("distrito federal", "DF"),
+    ("espírito santo", "ES"),
+    ("rio de janeiro", "RJ"),
+    ("santa catarina", "SC"),
+    ("minas gerais", "MG"),
+    ("mato grosso", "MT"),
+    ("pernambuco", "PE"),
+    ("são paulo", "SP"),
+    ("tocantins", "TO"),
+    ("amazonas", "AM"),
+    ("maranhão", "MA"),
+    ("rondônia", "RO"),
+    ("alagoas", "AL"),
+    ("paraíba", "PB"),
+    ("roraima", "RR"),
+    ("sergipe", "SE"),
+    ("paraná", "PR"),
+    ("amapá", "AP"),
+    ("bahia", "BA"),
+    ("ceará", "CE"),
+    ("goiás", "GO"),
+    ("piauí", "PI"),
+    ("acre", "AC"),
+    ("pará", "PA"),
+]
 RE_MUNICIPIO_UF = re.compile(
     r"Munic[ií]pio\s*/\s*UF\s*:\s*[^/\n]{2,60}/\s*([A-Z]{2})\b",
+    re.IGNORECASE,
+)
+RE_FEDERACAO_UF = re.compile(
+    r"(?:Unidade\s+da\s+Federa[çc][ãa]o|UF)\s*[:\-]\s*([^\n.;]+)",
     re.IGNORECASE,
 )
 RE_COVER_CIDADE_UF = re.compile(
     r"\b[A-ZÀ-Ÿ][a-zà-ÿ]+(?:\s+(?:de|da|do|das|dos|[A-ZÀ-Ÿ][a-zà-ÿ]+)){0,4}/([A-Z]{2})\b"
 )
+RE_CITY_DASH_UF = re.compile(
+    r"\b[A-ZÀ-Ÿ][A-Za-zÀ-ÿ\s]{2,40}\s*[-–/]\s*([A-Z]{2})(?:\b|$)"
+)
+RE_ESTADO_NOME = re.compile(
+    r"\bEstado\s+(?:de|da|do)\s+([A-ZÀ-Ÿ][a-zà-ÿ]+(?:\s+(?:de|da|do|[A-ZÀ-Ÿ][a-zà-ÿ]+)){0,3})\b",
+    re.IGNORECASE,
+)
 
 
-def extract_uf_from_pages(parsed_pages: List[Dict[str, Any]]) -> Optional[str]:
-    """Extracts the 2-letter Brazilian UF from cover/intro pages when API metadata is missing."""
+def _strip_accents_lower(text: str) -> str:
+    nfkd = unicodedata.normalize("NFKD", text)
+    return "".join(ch for ch in nfkd if not unicodedata.combining(ch)).lower().strip()
+
+
+def _match_state_name_in_text(text: str) -> Optional[str]:
+    if not text:
+        return None
+    for m in RE_ESTADO_NOME.finditer(text):
+        candidate = _strip_accents_lower(m.group(1))
+        for k, uf in (("mato grosso do sul", "MS"), *BR_STATE_NAMES_TO_UF.items()):
+            norm_k = _strip_accents_lower(k)
+            if candidate == norm_k or candidate.startswith(norm_k + " "):
+                return uf
+        if candidate == "para" or candidate.startswith("para "):
+            return "PA"
+
+    lowered = text.lower()
+    for state_name, uf in _ACCENTED_STATE_NAMES_ORDERED:
+        if re.search(rf"(?<!\w){re.escape(state_name)}(?!\w)", lowered):
+            return uf
+    return None
+
+
+def extract_uf_from_pages(
+    parsed_pages: List[Dict[str, Any]],
+    title: str = "",
+    locality: str = "",
+) -> Optional[str]:
+    """Extracts the 2-letter Brazilian UF from cover/intro pages, title, or locality metadata."""
+    # 1. Explicit "Município/UF: ..." or "Unidade da Federação: ..." in cover/intro pages
     for p in parsed_pages[:3]:
         txt = p.get("page_text") or ""
         m = RE_MUNICIPIO_UF.search(txt)
@@ -66,12 +177,45 @@ def extract_uf_from_pages(parsed_pages: List[Dict[str, Any]]) -> Optional[str]:
             uf = m.group(1).upper()
             if uf in VALID_BR_UFS:
                 return uf
+        m_fed = RE_FEDERACAO_UF.search(txt)
+        if m_fed:
+            fed_val = m_fed.group(1).strip()
+            m_code = re.search(r"\b([A-Z]{2})\b", fed_val.upper())
+            if m_code and m_code.group(1) in VALID_BR_UFS:
+                return m_code.group(1)
+            norm_fed = _strip_accents_lower(fed_val)
+            for k, uf in (("para", "PA"), *BR_STATE_NAMES_TO_UF.items()):
+                norm_k = _strip_accents_lower(k)
+                if norm_fed == norm_k or norm_fed.startswith(norm_k + " "):
+                    return uf
+
+    # 2. Explicit "Cidade/UF" on cover/intro pages or locality/title
     for p in parsed_pages[:2]:
         txt = p.get("page_text") or ""
         for m in RE_COVER_CIDADE_UF.finditer(txt):
             uf = m.group(1).upper()
             if uf in VALID_BR_UFS:
                 return uf
+
+    for meta_txt in (locality or "", title or ""):
+        if not meta_txt:
+            continue
+        for m in RE_CITY_DASH_UF.finditer(meta_txt):
+            uf = m.group(1).upper()
+            if uf in VALID_BR_UFS:
+                return uf
+
+    # 3. Full Portuguese state name in locality, title, or cover/intro pages
+    for snippet in (locality or "", title or ""):
+        uf = _match_state_name_in_text(snippet)
+        if uf:
+            return uf
+
+    for p in parsed_pages[:3]:
+        uf = _match_state_name_in_text(p.get("page_text") or "")
+        if uf:
+            return uf
+
     return None
 
 
@@ -307,52 +451,27 @@ def extract_entities_from_page_text(
     return entities
 
 
-def process_pdf_report(
-    conn: sqlite3.Connection,
+def parse_pdf_to_payload(
     report_id: int,
     pdf_path: str | Path,
+    report_meta: Optional[Dict[str, Any]] = None,
 ) -> Dict[str, Any]:
     """
-    Decomposes an entire CGU PDF report into the 6 SQLite levels + Forensic Markdown:
-    Level 1: reports (with full_markdown)
-    Level 2: report_pages
-    Level 3: report_sections (with clean_markdown)
-    Level 4: report_tables (with clip=bbox extraction & markdown_table)
-    Level 5: report_entities (with Palantir-style CNPJ <-> Razão Social resolution)
-    Level 6: report_embeddings + fts_search
+    Pure CPU/file PDF extraction pipeline (no SQLite connection).
+    Returns a plain picklable dict payload suitable for multiprocessing workers.
     """
-    ensure_schema_migrations(conn)
-    cursor = conn.cursor()
     pdf_file = Path(pdf_path)
-
     if not pdf_file.exists():
         raise FileNotFoundError(f"PDF file not found: {pdf_path}")
-
-    # Idempotency: clean previous child rows for this report_id
-    for table_name in (
-        "report_pages",
-        "report_sections",
-        "report_tables",
-        "report_entities",
-        "report_embeddings",
-        "fts_search",
-    ):
-        cursor.execute(f"DELETE FROM {table_name} WHERE report_id = ?", (report_id,))
 
     file_bytes = pdf_file.read_bytes()
     file_sha256 = hashlib.sha256(file_bytes).hexdigest()
     file_size_bytes = len(file_bytes)
 
-    doc = fitz.open(str(pdf_file))
-    total_pages = len(doc)
-    doc_toc = doc.get_toc()
-
-    rep_row = cursor.execute(
-        "SELECT id, external_number, title, audited_unit, uf, published_date, executive_summary FROM reports WHERE id = ?",
-        (report_id,),
-    ).fetchone()
-    report_title = rep_row["title"] if rep_row else f"Relatório {report_id}"
-    audited_unit = rep_row["audited_unit"] if rep_row else ""
+    meta = dict(report_meta) if report_meta else {}
+    report_title = meta.get("title") or f"Relatório {report_id}"
+    audited_unit = meta.get("audited_unit") or ""
+    locality = meta.get("locality") or ""
 
     parsed_pages: List[Dict[str, Any]] = []
     extracted_tables: List[Dict[str, Any]] = []
@@ -362,134 +481,82 @@ def process_pdf_report(
     ocr_applied = 0
     max_damage_brl = 0.0
     cites_alice = 0
-
     current_section = "CAPA"
 
-    for p_idx in range(total_pages):
-        page_num = p_idx + 1
-        page = doc[p_idx]
+    doc = fitz.open(str(pdf_file))
+    try:
+        total_pages = len(doc)
+        doc_toc = doc.get_toc()
 
-        page_text = page.get_text("text") or ""
-        char_count = len(page_text.strip())
-        image_list = page.get_images()
-        image_count = len(image_list)
+        for p_idx in range(total_pages):
+            page_num = p_idx + 1
+            page = doc[p_idx]
 
-        is_scanned = 1 if is_scanned_page(char_count, image_count) else 0
-        ocr_source = "NATIVE"
+            page_text = page.get_text("text") or ""
+            char_count = len(page_text.strip())
+            image_list = page.get_images()
+            image_count = len(image_list)
 
-        if is_scanned:
-            scanned_pages_count += 1
-            try:
-                xref = image_list[0][0]
-                img_data = doc.extract_image(xref)
-                ocr_text, source = perform_ocr_on_image(img_data["image"])
-                if ocr_text:
-                    page_text = ocr_text
-                    char_count = len(ocr_text)
-                    ocr_source = source
-                    ocr_applied = 1
-            except Exception:
-                pass
+            is_scanned = 1 if is_scanned_page(char_count, image_count) else 0
+            ocr_source = "NATIVE"
 
-        if not cites_alice and re.search(r"\bALICE\b", page_text):
-            cites_alice = 1
+            if is_scanned:
+                scanned_pages_count += 1
+                try:
+                    xref = image_list[0][0]
+                    img_data = doc.extract_image(xref)
+                    ocr_text, source = perform_ocr_on_image(img_data["image"])
+                    if ocr_text:
+                        page_text = ocr_text
+                        char_count = len(ocr_text)
+                        ocr_source = source
+                        ocr_applied = 1
+                except Exception:
+                    pass
 
-        is_toc = 1 if detect_toc_page(page_text, page_num, doc_toc) else 0
-        section_type = classify_page_section(
-            page_text, page_num, total_pages, prev_section=current_section, is_toc=bool(is_toc)
-        )
-        current_section = section_type
+            if not cites_alice and re.search(r"\bALICE\b", page_text):
+                cites_alice = 1
 
-        # Extract tables with spatial cell bbox clipping
-        page_tables = extract_tables_from_fitz_page(page, page_num)
-        table_count_on_page = len(page_tables)
-        for pt in page_tables:
-            extracted_tables.append(pt)
-            if pt["sum_monetary_brl"] > max_damage_brl:
-                max_damage_brl = pt["sum_monetary_brl"]
+            is_toc = 1 if detect_toc_page(page_text, page_num, doc_toc) else 0
+            section_type = classify_page_section(
+                page_text, page_num, total_pages, prev_section=current_section, is_toc=bool(is_toc)
+            )
+            current_section = section_type
 
-        mentions_table = 1 if (not is_toc and RE_TABLE_MENTION.search(page_text)) else 0
+            # Extract tables with spatial cell bbox clipping
+            page_tables = extract_tables_from_fitz_page(page, page_num)
+            table_count_on_page = len(page_tables)
+            for pt in page_tables:
+                extracted_tables.append(pt)
+                if pt["sum_monetary_brl"] > max_damage_brl:
+                    max_damage_brl = pt["sum_monetary_brl"]
 
-        parsed_pages.append({
-            "report_id": report_id,
-            "page_number": page_num,
-            "section_type": section_type,
-            "is_toc_page": is_toc,
-            "char_count": char_count,
-            "image_count": image_count,
-            "table_count": table_count_on_page,
-            "mentions_table_in_text": mentions_table,
-            "is_scanned": is_scanned,
-            "ocr_source": ocr_source,
-            "page_text": page_text,
-        })
+            mentions_table = 1 if (not is_toc and RE_TABLE_MENTION.search(page_text)) else 0
 
-        cursor.execute(
-            """
-            INSERT OR REPLACE INTO report_pages (
-                report_id, page_number, section_type, is_toc_page, char_count,
-                image_count, table_count, mentions_table_in_text, is_scanned,
-                ocr_source, page_text
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-            """,
-            (
-                report_id, page_num, section_type, is_toc, char_count,
-                image_count, table_count_on_page, mentions_table, is_scanned,
-                ocr_source, page_text,
-            ),
-        )
+            parsed_pages.append({
+                "report_id": report_id,
+                "page_number": page_num,
+                "section_type": section_type,
+                "is_toc_page": is_toc,
+                "char_count": char_count,
+                "image_count": image_count,
+                "table_count": table_count_on_page,
+                "mentions_table_in_text": mentions_table,
+                "is_scanned": is_scanned,
+                "ocr_source": ocr_source,
+                "page_text": page_text,
+            })
 
-        cursor.execute(
-            """
-            INSERT INTO fts_search (report_id, page_number, source_type, title, audited_unit, content)
-            VALUES (?, ?, 'PAGE', ?, ?, ?)
-            """,
-            (report_id, page_num, report_title, audited_unit, page_text),
-        )
+            page_entities = extract_entities_from_page_text(page_text, page_num, section_type, report_id)
+            all_page_entities.extend(page_entities)
+    finally:
+        doc.close()
 
-        page_entities = extract_entities_from_page_text(page_text, page_num, section_type, report_id)
-        all_page_entities.extend(page_entities)
-
-    doc.close()
-
-    # Level 4: Multi-page table stitching and insertion
+    # Level 4: Multi-page table stitching
     merged_tables = merge_multipage_tables(extracted_tables)
     for t in merged_tables:
-        cursor.execute(
-            """
-            INSERT INTO report_tables (
-                report_id, page_number, page_end, table_index, extraction_strategy,
-                unit_multiplier, caption, row_count, col_count, headers_json,
-                rows_json, markdown_table, max_monetary_brl, sum_monetary_brl, has_cnpj
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-            """,
-            (
-                report_id,
-                t["page_number"],
-                t["page_end"],
-                t["table_index"],
-                t["extraction_strategy"],
-                t["unit_multiplier"],
-                t["caption"],
-                t["row_count"],
-                t["col_count"],
-                json.dumps(t["headers"], ensure_ascii=False),
-                json.dumps(t["rows"], ensure_ascii=False),
-                t.get("markdown_table", ""),
-                t["max_monetary_brl"],
-                t["sum_monetary_brl"],
-                t["has_cnpj"],
-            ),
-        )
-        # Also index table Markdown in FTS5 under source_type='TABLE'
-        if t.get("markdown_table"):
-            cursor.execute(
-                """
-                INSERT INTO fts_search (report_id, page_number, source_type, title, audited_unit, content)
-                VALUES (?, ?, 'TABLE', ?, ?, ?)
-                """,
-                (report_id, t["page_number"], report_title, audited_unit, t["markdown_table"]),
-            )
+        t["headers_json"] = json.dumps(t["headers"], ensure_ascii=False)
+        t["rows_json"] = json.dumps(t["rows"], ensure_ascii=False)
 
     # Level 5: Palantir-style Entity Resolution (links CNPJ <-> Razão Social across tables & prose)
     resolved_entities = resolve_and_enrich_report_entities(
@@ -503,36 +570,6 @@ def process_pdf_report(
         if (ent.get("monetary_amount_brl") or 0.0) > max_damage_brl:
             max_damage_brl = ent["monetary_amount_brl"]
 
-        cursor.execute(
-            """
-            INSERT INTO report_entities (
-                report_id, page_number, section_type, entity_type, raw_value,
-                normalized_value, cnpj_root, entity_name, canonical_name,
-                entity_role, infraction_category, bracc_trail_group, is_negated,
-                monetary_amount_brl, confidence_score, context_snippet, source_origin
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-            """,
-            (
-                ent["report_id"],
-                ent["page_number"],
-                ent["section_type"],
-                ent["entity_type"],
-                ent["raw_value"],
-                ent["normalized_value"],
-                ent["cnpj_root"],
-                ent["entity_name"],
-                ent["canonical_name"],
-                ent["entity_role"],
-                ent["infraction_category"],
-                ent["bracc_trail_group"],
-                ent["is_negated"],
-                ent["monetary_amount_brl"],
-                ent["confidence_score"],
-                ent["context_snippet"],
-                ent["source_origin"],
-            ),
-        )
-
     # Level 3: Segment continuous sections, transcribe to clean Markdown, and generate embeddings
     repeated_boilerplate = detect_repeated_boilerplate_lines(parsed_pages)
     tables_by_page: Dict[int, List[Dict[str, Any]]] = {}
@@ -545,8 +582,8 @@ def process_pdf_report(
         )
 
     sections = segment_report_sections(parsed_pages)
-    # Build clean_markdown per section
-    page_md_map = {p["page_number"]: p["clean_md"] for p in parsed_pages}
+    page_md_map = {p["page_number"]: p.pop("clean_md", "") for p in parsed_pages}
+    section_embeddings: List[Optional[Dict[str, Any]]] = []
     for sec in sections:
         sec_md_chunks = [
             page_md_map.get(pn, "")
@@ -555,6 +592,198 @@ def process_pdf_report(
         ]
         sec["clean_markdown"] = "\n\n".join(sec_md_chunks).strip()
 
+        chunk_text = (sec["clean_markdown"] or sec["content_text"])[:1500]
+        if chunk_text.strip():
+            emb_vec = generate_embedding(chunk_text)
+            blob = vector_to_blob(emb_vec)
+            section_embeddings.append({"chunk_text": chunk_text, "vector_blob": blob})
+        else:
+            section_embeddings.append(None)
+
+    inferred_uf = (
+        meta.get("uf") if meta.get("uf") else None
+    ) or extract_uf_from_pages(parsed_pages, title=report_title, locality=locality)
+
+    md_meta = dict(meta)
+    md_meta.setdefault("id", report_id)
+    md_meta.setdefault("title", report_title)
+    md_meta.setdefault("audited_unit", audited_unit)
+    if inferred_uf:
+        md_meta["uf"] = inferred_uf
+    md_meta["page_count"] = total_pages
+    full_markdown = build_full_report_markdown(md_meta, sections, resolved_entities)
+
+    return {
+        "report_id": report_id,
+        "pdf_path": str(pdf_file),
+        "file_sha256": file_sha256,
+        "file_size_bytes": file_size_bytes,
+        "page_count": total_pages,
+        "scanned_page_count": scanned_pages_count,
+        "ocr_applied": ocr_applied,
+        "cites_alice": cites_alice,
+        "has_confirmed_irregularity": has_confirmed_irregularity,
+        "max_damage_brl": round(max_damage_brl, 2),
+        "inferred_uf": inferred_uf,
+        "full_markdown": full_markdown,
+        "report_title": report_title,
+        "audited_unit": audited_unit,
+        "parsed_pages": parsed_pages,
+        "merged_tables": merged_tables,
+        "resolved_entities": resolved_entities,
+        "sections": sections,
+        "section_embeddings": section_embeddings,
+    }
+
+
+def persist_parsed_payload(
+    conn: sqlite3.Connection,
+    payload: Dict[str, Any],
+) -> Dict[str, Any]:
+    """
+    Persists a pre-parsed payload into the 6 SQLite tables and runs Sanity Auditor.
+    Intended to execute on the single SQLite writer connection.
+    """
+    ensure_schema_migrations(conn)
+    cursor = conn.cursor()
+    report_id = payload["report_id"]
+    pdf_file = Path(payload["pdf_path"])
+    report_title = payload["report_title"]
+    audited_unit = payload["audited_unit"]
+
+    # Idempotency: clean previous child rows for this report_id
+    for table_name in (
+        "report_pages",
+        "report_sections",
+        "report_tables",
+        "report_entities",
+        "report_embeddings",
+        "fts_search",
+    ):
+        cursor.execute(f"DELETE FROM {table_name} WHERE report_id = ?", (report_id,))
+
+    parsed_pages = payload["parsed_pages"]
+    if parsed_pages:
+        cursor.executemany(
+            """
+            INSERT OR REPLACE INTO report_pages (
+                report_id, page_number, section_type, is_toc_page, char_count,
+                image_count, table_count, mentions_table_in_text, is_scanned,
+                ocr_source, page_text
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            """,
+            [
+                (
+                    report_id,
+                    p["page_number"],
+                    p["section_type"],
+                    p["is_toc_page"],
+                    p["char_count"],
+                    p["image_count"],
+                    p["table_count"],
+                    p["mentions_table_in_text"],
+                    p["is_scanned"],
+                    p["ocr_source"],
+                    p["page_text"],
+                )
+                for p in parsed_pages
+            ],
+        )
+        cursor.executemany(
+            """
+            INSERT INTO fts_search (report_id, page_number, source_type, title, audited_unit, content)
+            VALUES (?, ?, 'PAGE', ?, ?, ?)
+            """,
+            [
+                (report_id, p["page_number"], report_title, audited_unit, p["page_text"])
+                for p in parsed_pages
+            ],
+        )
+
+    merged_tables = payload["merged_tables"]
+    if merged_tables:
+        cursor.executemany(
+            """
+            INSERT INTO report_tables (
+                report_id, page_number, page_end, table_index, extraction_strategy,
+                unit_multiplier, caption, row_count, col_count, headers_json,
+                rows_json, markdown_table, max_monetary_brl, sum_monetary_brl, has_cnpj
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            """,
+            [
+                (
+                    report_id,
+                    t["page_number"],
+                    t["page_end"],
+                    t["table_index"],
+                    t["extraction_strategy"],
+                    t["unit_multiplier"],
+                    t["caption"],
+                    t["row_count"],
+                    t["col_count"],
+                    t.get("headers_json") or json.dumps(t["headers"], ensure_ascii=False),
+                    t.get("rows_json") or json.dumps(t["rows"], ensure_ascii=False),
+                    t.get("markdown_table", ""),
+                    t["max_monetary_brl"],
+                    t["sum_monetary_brl"],
+                    t["has_cnpj"],
+                )
+                for t in merged_tables
+            ],
+        )
+        table_fts_rows = [
+            (report_id, t["page_number"], report_title, audited_unit, t["markdown_table"])
+            for t in merged_tables
+            if t.get("markdown_table")
+        ]
+        if table_fts_rows:
+            cursor.executemany(
+                """
+                INSERT INTO fts_search (report_id, page_number, source_type, title, audited_unit, content)
+                VALUES (?, ?, 'TABLE', ?, ?, ?)
+                """,
+                table_fts_rows,
+            )
+
+    resolved_entities = payload["resolved_entities"]
+    if resolved_entities:
+        cursor.executemany(
+            """
+            INSERT INTO report_entities (
+                report_id, page_number, section_type, entity_type, raw_value,
+                normalized_value, cnpj_root, entity_name, canonical_name,
+                entity_role, infraction_category, bracc_trail_group, is_negated,
+                monetary_amount_brl, confidence_score, context_snippet, source_origin
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            """,
+            [
+                (
+                    ent["report_id"],
+                    ent["page_number"],
+                    ent["section_type"],
+                    ent["entity_type"],
+                    ent["raw_value"],
+                    ent["normalized_value"],
+                    ent["cnpj_root"],
+                    ent["entity_name"],
+                    ent["canonical_name"],
+                    ent["entity_role"],
+                    ent["infraction_category"],
+                    ent["bracc_trail_group"],
+                    ent["is_negated"],
+                    ent["monetary_amount_brl"],
+                    ent["confidence_score"],
+                    ent["context_snippet"],
+                    ent["source_origin"],
+                )
+                for ent in resolved_entities
+            ],
+        )
+
+    sections = payload["sections"]
+    section_embeddings = payload["section_embeddings"]
+    emb_rows: List[tuple] = []
+    for idx, sec in enumerate(sections):
         cursor.execute(
             """
             INSERT INTO report_sections (
@@ -575,29 +804,22 @@ def process_pdf_report(
             ),
         )
         sec_id = cursor.lastrowid
-
-        # Level 6: Generate Embeddings for section chunks
-        chunk_text = (sec["clean_markdown"] or sec["content_text"])[:1500]
-        if chunk_text.strip():
-            emb_vec = generate_embedding(chunk_text)
-            blob = vector_to_blob(emb_vec)
-            cursor.execute(
-                """
-                INSERT INTO report_embeddings (
-                    report_id, section_id, chunk_index, chunk_text,
-                    embedding_model, vector_dim, vector_blob
-                ) VALUES (?, ?, ?, ?, ?, ?, ?)
-                """,
-                (report_id, sec_id, 1, chunk_text, EMBEDDING_MODEL_NAME, EMBEDDING_DIM, blob),
+        emb = section_embeddings[idx] if idx < len(section_embeddings) else None
+        if emb:
+            emb_rows.append(
+                (report_id, sec_id, 1, emb["chunk_text"], EMBEDDING_MODEL_NAME, EMBEDDING_DIM, emb["vector_blob"])
             )
 
-    # Build full report publication-grade Markdown
-    inferred_uf = (rep_row["uf"] if rep_row and rep_row["uf"] else None) or extract_uf_from_pages(parsed_pages)
-    report_meta = dict(rep_row) if rep_row else {"id": report_id, "title": report_title, "audited_unit": audited_unit}
-    if inferred_uf:
-        report_meta["uf"] = inferred_uf
-    report_meta["page_count"] = total_pages
-    full_markdown = build_full_report_markdown(report_meta, sections, resolved_entities)
+    if emb_rows:
+        cursor.executemany(
+            """
+            INSERT INTO report_embeddings (
+                report_id, section_id, chunk_index, chunk_text,
+                embedding_model, vector_dim, vector_blob
+            ) VALUES (?, ?, ?, ?, ?, ?, ?)
+            """,
+            emb_rows,
+        )
 
     # Update Level 1: reports
     cursor.execute(
@@ -615,21 +837,22 @@ def process_pdf_report(
             full_markdown = ?,
             uf = COALESCE(NULLIF(uf, ''), ?),
             status = 'INDEXED',
+            error_message = NULL,
             parsed_at = CURRENT_TIMESTAMP
         WHERE id = ?
         """,
         (
             str(pdf_file),
-            file_sha256,
-            file_size_bytes,
-            total_pages,
-            scanned_pages_count,
-            ocr_applied,
-            cites_alice,
-            has_confirmed_irregularity,
-            round(max_damage_brl, 2),
-            full_markdown,
-            inferred_uf,
+            payload["file_sha256"],
+            payload["file_size_bytes"],
+            payload["page_count"],
+            payload["scanned_page_count"],
+            payload["ocr_applied"],
+            payload["cites_alice"],
+            payload["has_confirmed_irregularity"],
+            payload["max_damage_brl"],
+            payload["full_markdown"],
+            payload["inferred_uf"],
             report_id,
         ),
     )
@@ -640,9 +863,34 @@ def process_pdf_report(
 
     return {
         "report_id": report_id,
-        "page_count": total_pages,
+        "page_count": payload["page_count"],
         "tables_count": audit_summary["total_tables"],
         "entities_count": audit_summary["total_entities"],
         "quality_score": audit_summary["quality_score"],
         "self_healed": audit_summary["self_healed"],
     }
+
+
+def process_pdf_report(
+    conn: sqlite3.Connection,
+    report_id: int,
+    pdf_path: str | Path,
+) -> Dict[str, Any]:
+    """
+    Decomposes an entire CGU PDF report into the 6 SQLite levels + Forensic Markdown:
+    Level 1: reports (with full_markdown)
+    Level 2: report_pages
+    Level 3: report_sections (with clean_markdown)
+    Level 4: report_tables (with clip=bbox extraction & markdown_table)
+    Level 5: report_entities (with Palantir-style CNPJ <-> Razão Social resolution)
+    Level 6: report_embeddings + fts_search
+    """
+    ensure_schema_migrations(conn)
+    rep_row = conn.execute(
+        "SELECT id, external_number, title, audited_unit, uf, published_date, executive_summary, locality "
+        "FROM reports WHERE id = ?",
+        (report_id,),
+    ).fetchone()
+    report_meta = dict(rep_row) if rep_row else None
+    payload = parse_pdf_to_payload(report_id, pdf_path, report_meta=report_meta)
+    return persist_parsed_payload(conn, payload)

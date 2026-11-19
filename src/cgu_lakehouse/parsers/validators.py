@@ -328,6 +328,10 @@ FALSE_POSITIVE_CANONICAL = {
     "contabilidade",
     "individual de advocacia",
     "sociedade individual de advocacia",
+    "individual de responsabilidade",
+    "individual de responsabilidade limitada",
+    "empresa individual de responsabilidade",
+    "empresa individual de responsabilidade limitada",
     "participacao de duas empresas",
     "duas empresas",
 }

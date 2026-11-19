@@ -28,6 +28,18 @@ RE_VENDOR_BEFORE_CNPJ = re.compile(
     r"\s*(?:,|\(|–|-|inscrit[ao]\s+no\s+CNPJ|CNPJ)",
     re.IGNORECASE,
 )
+# Direct uppercase legal name before ", CNPJ ..." / "(CNPJ ..." without introductory word
+RE_DIRECT_NAME_BEFORE_CNPJ = re.compile(
+    r"(?:^|[:\-–;]\s*|\s)"
+    r"([A-ZÀ-ÖØ-Þ0-9][A-ZÀ-ÖØ-Þ0-9&.\-'/]{1,}"
+    r"(?:\s+(?:[A-ZÀ-ÖØ-Þ0-9&.\-'/]+|e|da|de|do|das|dos|para|em)){0,10})"
+    r"\s*$"
+)
+RE_TRAILING_CNPJ_CUE = re.compile(
+    r"(?:\s*(?:inscrit[ao]\s+no\s+)?CNPJ(?:/MF)?\s*[:nº°.\-]*\s*|\s*[,(–\-:]\s*)$",
+    re.IGNORECASE,
+)
+_BARE_SUFFIX_TOKENS = {"ltda", "sa", "s a", "eireli", "me", "epp", "mei", "cnpj", "cpf", "ss", "sc"}
 
 RE_CLEAN_CELL_VENDOR = re.compile(
     r"^(?:\d{1,2}\s*[-–—.]\s*|\d+(?:\.\d+)+\.?\s*|(?:CT|CRT|Contrato)\s*(?:n[º°o.]?\s*)?\d+/\d{2,4}\s*[-–—]\s*)",
@@ -254,14 +266,44 @@ def resolve_and_enrich_report_entities(
                 raw_c = c_ent.get("raw_value") or ""
                 c_pos = ctx.find(raw_c) if raw_c else -1
                 pre_ctx = ctx[:c_pos] if c_pos > 0 else ctx
+                # Prevent bleeding across multiple CNPJs in the same sentence
+                last_prev_end = 0
+                for prev_m in RE_CNPJ_RAW.finditer(pre_ctx):
+                    last_prev_end = prev_m.end()
+                if last_prev_end > 0:
+                    pre_ctx = pre_ctx[last_prev_end:]
                 # Keep only the local sentence before the CNPJ to avoid cross-sentence bleeding
                 local_clause = re.split(r"[.;]\s+(?=[A-ZÀ-Ÿ])", pre_ctx)[-1]
                 m_v = RE_VENDOR_BEFORE_CNPJ.search(local_clause + " CNPJ")
                 if m_v:
                     cleaned_v = clean_company_raw_name(m_v.group(1))
-                    if cleaned_v and not RE_CNPJ_RAW.search(cleaned_v):
+                    if cleaned_v and not RE_CNPJ_RAW.search(cleaned_v) and not is_public_organ_name(cleaned_v):
                         c_ent["entity_name"] = cleaned_v
                         c_ent["canonical_name"] = canonicalize_company_name(cleaned_v)
+                else:
+                    # Fallback for 2017 RDE style: "ARAÚJO PONTES ENGENHARIA E ARQUITETURA LTDA, CNPJ ..."
+                    cue_stripped = local_clause
+                    for _ in range(3):
+                        nxt = RE_TRAILING_CNPJ_CUE.sub("", cue_stripped)
+                        if nxt == cue_stripped:
+                            break
+                        cue_stripped = nxt
+                    cue_stripped = cue_stripped.strip()
+                    if cue_stripped:
+                        m_direct = RE_DIRECT_NAME_BEFORE_CNPJ.search(cue_stripped)
+                        if m_direct:
+                            cleaned_v = clean_company_raw_name(m_direct.group(1))
+                            canon_v = canonicalize_company_name(cleaned_v) if cleaned_v else ""
+                            if (
+                                cleaned_v
+                                and len(cleaned_v) >= 4
+                                and canon_v not in _BARE_SUFFIX_TOKENS
+                                and re.search(r"[A-ZÀ-ÖØ-Þ]{2,}", cleaned_v)
+                                and not RE_CNPJ_RAW.search(cleaned_v)
+                                and not is_public_organ_name(cleaned_v)
+                            ):
+                                c_ent["entity_name"] = cleaned_v
+                                c_ent["canonical_name"] = canon_v
 
             if not c_ent.get("entity_name") and len(cnpjs_in_ctx) <= 1 and ctx:
                 # 2b. Match closest RAZAO_SOCIAL in local prose before/around CNPJ
@@ -271,6 +313,8 @@ def resolve_and_enrich_report_entities(
                 best_r = None
                 best_dist = 10**9
                 for r_ent in companies:
+                    if r_ent.get("cnpj_root") and c_ent.get("cnpj_root") and r_ent["cnpj_root"] != c_ent["cnpj_root"]:
+                        continue
                     r_name = r_ent.get("entity_name") or ""
                     r_canon = r_ent.get("canonical_name") or ""
                     pos = local_ctx.find(r_name) if r_name else -1

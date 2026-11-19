@@ -1,6 +1,10 @@
 """Crawler for CGU e-Aud Platform (eaud.cgu.gov.br)."""
 
+import io
+import os
+import threading
 import time
+import zipfile
 import requests
 import sqlite3
 from pathlib import Path
@@ -17,8 +21,53 @@ from ..config import (
     DEFAULT_PAGE_SIZE,
     DEFAULT_USER_AGENT,
     REQUEST_TIMEOUT_SECONDS,
+    MAX_RETRIES,
     PDF_DIR,
 )
+
+_THREAD_LOCAL = threading.local()
+
+
+def _get_session() -> requests.Session:
+    """Returns a process- and thread-local HTTP keep-alive session."""
+    pid = os.getpid()
+    session = getattr(_THREAD_LOCAL, "session", None)
+    session_pid = getattr(_THREAD_LOCAL, "pid", None)
+    if session is None or session_pid != pid:
+        session = requests.Session()
+        session.headers.update({"User-Agent": DEFAULT_USER_AGENT})
+        _THREAD_LOCAL.session = session
+        _THREAD_LOCAL.pid = pid
+    return session
+
+
+def _extract_pdf_bytes(raw: bytes, report_id: int) -> bytes:
+    """Validates %PDF magic header or extracts the PDF member from a ZIP payload."""
+    if not raw:
+        raise ValueError(f"Empty download payload for report {report_id}")
+
+    stripped = raw[:32].lstrip()
+    if stripped.startswith(b"%PDF"):
+        offset = raw.find(b"%PDF")
+        return raw[offset:] if offset > 0 else raw
+
+    if raw.startswith(b"PK\x03\x04"):
+        with zipfile.ZipFile(io.BytesIO(raw)) as zf:
+            candidates = [
+                info
+                for info in zf.infolist()
+                if not info.is_dir() and not info.filename.startswith("__MACOSX/")
+            ]
+            # Prefer explicit .pdf entries first
+            candidates.sort(key=lambda info: (0 if info.filename.lower().endswith(".pdf") else 1, info.filename))
+            for info in candidates:
+                member_bytes = zf.read(info.filename)
+                if member_bytes[:32].lstrip().startswith(b"%PDF"):
+                    offset = member_bytes.find(b"%PDF")
+                    return member_bytes[offset:] if offset > 0 else member_bytes
+        raise ValueError(f"ZIP payload for report {report_id} contains no valid PDF file")
+
+    raise ValueError(f"Unexpected non-PDF payload for report {report_id} (magic={raw[:16]!r})")
 
 
 def fetch_page_metadata(
@@ -62,25 +111,66 @@ def fetch_page_metadata(
 def download_report_file(
     report_id: int,
     output_dir: Optional[Path | str] = None,
+    retries: Optional[int] = None,
 ) -> Path:
     """
     Downloads official CGU report file from:
     GET https://eaud.cgu.gov.br/relatorios/download/{id}
+    Uses keep-alive sessions, retries on 429/5xx/network errors,
+    validates %PDF or ZIP-wrapped %PDF payloads, and writes atomically.
     """
     target_dir = Path(output_dir) if output_dir else PDF_DIR
     target_dir.mkdir(parents=True, exist_ok=True)
     out_file = target_dir / f"{report_id}.pdf"
 
     url = EAUD_DOWNLOAD_URL_TEMPLATE.format(id=report_id)
-    headers = {"User-Agent": DEFAULT_USER_AGENT}
+    max_attempts = max(1, int(MAX_RETRIES if retries is None else retries))
+    session = _get_session()
 
-    resp = requests.get(url, headers=headers, timeout=REQUEST_TIMEOUT_SECONDS, stream=True)
-    resp.raise_for_status()
+    raw_bytes: Optional[bytes] = None
+    for attempt in range(max_attempts):
+        try:
+            resp = session.get(url, timeout=REQUEST_TIMEOUT_SECONDS)
+            if resp.status_code == 429 or 500 <= resp.status_code < 600:
+                if attempt + 1 < max_attempts:
+                    wait_s = min(float(2 ** attempt), 15.0)
+                    retry_after = resp.headers.get("Retry-After") if hasattr(resp, "headers") else None
+                    if retry_after:
+                        try:
+                            wait_s = max(wait_s, min(float(retry_after), 30.0))
+                        except ValueError:
+                            pass
+                    time.sleep(wait_s)
+                    continue
+                resp.raise_for_status()
 
-    with open(out_file, "wb") as f:
-        for chunk in resp.iter_content(chunk_size=65536):
-            if chunk:
-                f.write(chunk)
+            resp.raise_for_status()
+            raw_bytes = resp.content or b""
+            break
+        except requests.RequestException as exc:
+            # Never retry deterministic 4xx client errors (other than 429 handled above)
+            if (
+                isinstance(exc, requests.HTTPError)
+                and exc.response is not None
+                and 400 <= exc.response.status_code < 500
+                and exc.response.status_code != 429
+            ):
+                raise
+            if attempt + 1 >= max_attempts:
+                raise
+            time.sleep(min(float(2 ** attempt), 15.0))
+
+    pdf_bytes = _extract_pdf_bytes(raw_bytes or b"", report_id)
+    tmp_file = target_dir / f".{report_id}.{os.getpid()}.{threading.get_ident()}.pdf.tmp"
+    try:
+        with open(tmp_file, "wb") as f:
+            f.write(pdf_bytes)
+            f.flush()
+        os.replace(tmp_file, out_file)
+    except Exception:
+        if tmp_file.exists():
+            tmp_file.unlink(missing_ok=True)
+        raise
 
     return out_file
 

@@ -24,7 +24,7 @@ services:
       - CGU_DB_PATH=/app/data/cgu_lakehouse.db
       - CGU_PDF_DIR=/app/data/pdfs
       - GEMINI_API_KEY=${GEMINI_API_KEY:-}
-    command: ["python3", "-m", "cgu_lakehouse.cli", "worker", "--batch-size", "10"]
+    command: ["python3", "-m", "cgu_lakehouse.cli", "worker", "--workers", "6", "--batch-size", "24"]
     restart: unless-stopped
     depends_on:
       - api

@@ -1,17 +1,75 @@
 """Command-line interface (CLI) for CGU Audit Lakehouse."""
 
 import argparse
+import os
+import signal
 import sys
 import json
+import time
+from concurrent.futures import ProcessPoolExecutor, as_completed
 from pathlib import Path
+from typing import Dict, Any
 
 from .database.db import get_connection, init_db
 from .crawler.eaud_crawler import crawl_date_window, download_report_file
 from .crawler.partitioner import generate_initial_windows
-from .parsers.pdf_extractor import process_pdf_report
+from .parsers.pdf_extractor import process_pdf_report, parse_pdf_to_payload, persist_parsed_payload
 from .parsers.reverse_linker import run_reverse_entity_linking
 from .parsers.embeddings import hybrid_search
 from .config import PDF_DIR, DB_PATH
+
+
+def _has_pdf_magic(pdf_path: Path) -> bool:
+    """Checks that an existing file on disk starts with the %PDF header."""
+    try:
+        with open(pdf_path, "rb") as fh:
+            head = fh.read(32).lstrip()
+        return head.startswith(b"%PDF")
+    except OSError:
+        return False
+
+
+def _worker_ignore_signals() -> None:
+    """Ignore SIGINT/SIGTERM inside ProcessPoolExecutor workers so coordinator shuts down cleanly."""
+    signal.signal(signal.SIGINT, signal.SIG_IGN)
+    signal.signal(signal.SIGTERM, signal.SIG_IGN)
+
+
+def _download_and_parse_job(job: Dict[str, Any]) -> Dict[str, Any]:
+    """Worker-process job: downloads PDF if missing/DISCOVERED and runs pure PDF extraction."""
+    rid = job["id"]
+    pdf_path = Path(job["pdf_path"])
+    downloaded_now = False
+    try:
+        if job["status"] == "DISCOVERED" or not pdf_path.exists() or not _has_pdf_magic(pdf_path):
+            pdf_path = download_report_file(rid, output_dir=PDF_DIR)
+            downloaded_now = True
+
+        payload = parse_pdf_to_payload(rid, pdf_path, report_meta=job["report_meta"])
+        return {
+            "ok": True,
+            "report_id": rid,
+            "pdf_path": str(pdf_path),
+            "downloaded_now": downloaded_now,
+            "payload": payload,
+        }
+    except Exception as exc:
+        return {
+            "ok": False,
+            "report_id": rid,
+            "pdf_path": str(pdf_path),
+            "downloaded_now": downloaded_now,
+            "error": f"{type(exc).__name__}: {exc}",
+        }
+
+
+def _format_eta(seconds: float) -> str:
+    if seconds <= 0 or seconds == float("inf"):
+        return "00:00:00"
+    secs = int(seconds)
+    hours, rem = divmod(secs, 3600)
+    mins, s = divmod(rem, 60)
+    return f"{hours:02d}:{mins:02d}:{s:02d}"
 
 
 def main():
@@ -38,9 +96,27 @@ def main():
     sub_crawl_all.add_argument("--download-files", action="store_true", help="Download official PDF files simultaneously")
 
     # 3. worker
-    sub_worker = subparsers.add_parser("worker", help="Continuous background worker to download and parse PDFs")
-    sub_worker.add_argument("--batch-size", type=int, default=10, help="Number of reports per batch")
+    sub_worker = subparsers.add_parser("worker", help="Continuous parallel background worker to download and parse PDFs")
+    sub_worker.add_argument("--workers", type=int, default=6, help="Number of parallel worker processes (default: 6)")
+    sub_worker.add_argument("--batch-size", type=int, default=24, help="Number of reports per batch (default: 24)")
     sub_worker.add_argument("--max-reports", type=int, default=0, help="Stop after N reports (0 = infinite until done)")
+    sub_worker.add_argument("--service-type", type=str, default=None, help="Filter reports by service_type (e.g. Apuração)")
+    sub_worker.add_argument(
+        "--priority",
+        choices=["apuracao-first", "recent-first"],
+        default="apuracao-first",
+        help="Processing priority order (default: apuracao-first)",
+    )
+    sub_worker.add_argument(
+        "--reprocess-all",
+        action="store_true",
+        help="Reset existing INDEXED reports to DOWNLOADED once so they are re-parsed cleanly",
+    )
+    sub_worker.add_argument(
+        "--delete-pdf-after",
+        action="store_true",
+        help="Delete local PDF file after successful indexing and Sanity Auditor pass",
+    )
 
     # 3. process-pdf
     sub_proc = subparsers.add_parser("process-pdf", help="Decompose a single PDF into 6 SQLite levels")
@@ -97,56 +173,205 @@ def main():
         print(f"\nVarredura concluída! Total de {total_discovered} relatórios cadastrados.")
 
     elif args.command == "worker":
+        workers = max(1, int(args.workers))
+        batch_size = max(1, int(args.batch_size))
         conn = get_connection()
         cursor = conn.cursor()
-        print(f"Iniciando Worker contínuo de processamento de PDFs (Lote: {args.batch_size})...")
-        total_done = 0
 
-        while True:
-            # Fetch batch of reports that need download or parsing
-            pending = cursor.execute(
-                """
-                SELECT id, title, status, file_local_path
-                FROM reports
-                WHERE status IN ('DISCOVERED', 'DOWNLOADED')
-                ORDER BY published_year DESC, id DESC
-                LIMIT ?
-                """,
-                (args.batch_size,),
-            ).fetchall()
+        if args.reprocess_all:
+            reset_cur = cursor.execute(
+                "UPDATE reports SET status = 'DOWNLOADED', error_message = NULL WHERE status = 'INDEXED'"
+            )
+            conn.commit()
+            print(
+                f"[REPROCESS] {reset_cur.rowcount} relatórios INDEXED redefinidos para DOWNLOADED para sobrescrita.",
+                flush=True,
+            )
 
-            if not pending:
-                print("Nenhum relatório pendente de processamento. Fila concluída!")
-                break
+        where_parts = ["status IN ('DISCOVERED', 'DOWNLOADED')"]
+        base_params: list = []
+        if args.service_type:
+            where_parts.append("LOWER(COALESCE(service_type, '')) = LOWER(?)")
+            base_params.append(args.service_type.strip())
+        where_sql = " AND ".join(where_parts)
 
-            for rep in pending:
-                rid = rep["id"]
-                st = rep["status"]
-                pdf_path = Path(rep["file_local_path"]) if rep["file_local_path"] else PDF_DIR / f"{rid}.pdf"
+        if args.priority == "apuracao-first":
+            order_sql = (
+                "CASE WHEN status = 'DOWNLOADED' THEN 0 ELSE 1 END, "
+                "CASE WHEN COALESCE(service_type, '') LIKE 'Apura%' THEN 0 ELSE 1 END, "
+                "published_year DESC, id DESC"
+            )
+        else:
+            order_sql = (
+                "CASE WHEN status = 'DOWNLOADED' THEN 0 ELSE 1 END, "
+                "published_year DESC, id DESC"
+            )
 
-                try:
-                    if st == "DISCOVERED" or not pdf_path.exists():
-                        print(f"-> Baixando PDF #{rid}...")
-                        pdf_path = download_report_file(rid, output_dir=PDF_DIR)
-                        cursor.execute("UPDATE reports SET status = 'DOWNLOADED', file_local_path = ? WHERE id = ?", (str(pdf_path), rid))
-                        conn.commit()
+        initial_pending = cursor.execute(
+            f"SELECT COUNT(*) FROM reports WHERE {where_sql}",
+            tuple(base_params),
+        ).fetchone()[0]
 
-                    print(f"-> Decompondo #{rid} ({pdf_path.name})...")
-                    res = process_pdf_report(conn, rid, pdf_path)
-                    total_done += 1
-                    print(f"   [OK] #{rid}: {res['page_count']} pág, {res['tables_count']} tab, {res['entities_count']} ent, Score: {res['quality_score']}% (Total: {total_done})")
+        print(
+            f"Iniciando Worker paralelo v5.2 (Workers: {workers}, Lote: {batch_size}, "
+            f"Prioridade: {args.priority}, Pendentes: {initial_pending})...",
+            flush=True,
+        )
 
-                except Exception as e:
-                    print(f"   [ERRO] Falha no relatório #{rid}: {e}")
-                    cursor.execute("UPDATE reports SET status = 'QUARANTINE', error_message = ? WHERE id = ?", (str(e), rid))
-                    conn.commit()
+        stop_requested = False
 
-                if args.max_reports > 0 and total_done >= args.max_reports:
-                    print(f"Limite máximo atingido ({args.max_reports} relatórios). Encerrando worker.")
-                    conn.close()
-                    return
+        def _handle_shutdown(signum, _frame):
+            nonlocal stop_requested
+            if not stop_requested:
+                print(
+                    f"\n[SINAL {signum}] Encerramento gracioso solicitado; concluindo lote em andamento...",
+                    flush=True,
+                )
+            stop_requested = True
+
+        total_ok = 0
+        total_err = 0
+        t_start = time.monotonic()
+
+        with ProcessPoolExecutor(max_workers=workers, initializer=_worker_ignore_signals) as executor:
+            prev_sigint = signal.signal(signal.SIGINT, _handle_shutdown)
+            prev_sigterm = signal.signal(signal.SIGTERM, _handle_shutdown)
+            try:
+                while not stop_requested:
+                    fetch_limit = batch_size
+                    if args.max_reports > 0:
+                        remaining_cap = args.max_reports - (total_ok + total_err)
+                        if remaining_cap <= 0:
+                            print(
+                                f"Limite máximo atingido ({args.max_reports} relatórios). Encerrando worker.",
+                                flush=True,
+                            )
+                            break
+                        fetch_limit = min(batch_size, remaining_cap)
+
+                    pending = cursor.execute(
+                        f"""
+                        SELECT id, external_number, title, audited_unit, uf, published_date,
+                               executive_summary, locality, status, file_local_path
+                        FROM reports
+                        WHERE {where_sql}
+                        ORDER BY {order_sql}
+                        LIMIT ?
+                        """,
+                        (*base_params, fetch_limit),
+                    ).fetchall()
+
+                    if not pending:
+                        print("Nenhum relatório pendente de processamento. Fila concluída!", flush=True)
+                        break
+
+                    jobs = []
+                    for rep in pending:
+                        rid = rep["id"]
+                        pdf_path = Path(rep["file_local_path"]) if rep["file_local_path"] else PDF_DIR / f"{rid}.pdf"
+                        jobs.append({
+                            "id": rid,
+                            "status": rep["status"],
+                            "pdf_path": str(pdf_path),
+                            "report_meta": {
+                                "id": rid,
+                                "external_number": rep["external_number"],
+                                "title": rep["title"],
+                                "audited_unit": rep["audited_unit"],
+                                "uf": rep["uf"],
+                                "published_date": rep["published_date"],
+                                "executive_summary": rep["executive_summary"],
+                                "locality": rep["locality"],
+                            },
+                        })
+
+                    futures = {executor.submit(_download_and_parse_job, job): job for job in jobs}
+                    batch_ok = 0
+                    batch_err = 0
+
+                    for fut in as_completed(futures):
+                        job = futures[fut]
+                        rid = job["id"]
+                        try:
+                            out = fut.result()
+                        except Exception as exc:
+                            out = {"ok": False, "report_id": rid, "error": f"{type(exc).__name__}: {exc}"}
+
+                        if out.get("ok"):
+                            try:
+                                res = persist_parsed_payload(conn, out["payload"])
+                                total_ok += 1
+                                batch_ok += 1
+                                if args.delete_pdf_after:
+                                    p_del = Path(out["pdf_path"])
+                                    if p_del.exists():
+                                        p_del.unlink(missing_ok=True)
+                                print(
+                                    f"   [OK] #{rid}: {res['page_count']} pág, {res['tables_count']} tab, "
+                                    f"{res['entities_count']} ent, Score: {res['quality_score']}% "
+                                    f"(Total: {total_ok})",
+                                    flush=True,
+                                )
+                            except Exception as exc:
+                                conn.rollback()
+                                total_err += 1
+                                batch_err += 1
+                                err_msg = f"PersistError: {type(exc).__name__}: {exc}"
+                                print(f"   [ERRO] Falha ao persistir relatório #{rid}: {err_msg}", flush=True)
+                                cursor.execute(
+                                    """
+                                    UPDATE reports
+                                    SET status = 'QUARANTINE',
+                                        error_message = ?,
+                                        retry_count = COALESCE(retry_count, 0) + 1
+                                    WHERE id = ?
+                                    """,
+                                    (err_msg[:2000], rid),
+                                )
+                                conn.commit()
+                        else:
+                            total_err += 1
+                            batch_err += 1
+                            err_msg = out.get("error") or "Unknown worker error"
+                            print(f"   [ERRO] Falha no relatório #{rid}: {err_msg}", flush=True)
+                            cursor.execute(
+                                """
+                                UPDATE reports
+                                SET status = 'QUARANTINE',
+                                    error_message = ?,
+                                    retry_count = COALESCE(retry_count, 0) + 1
+                                WHERE id = ?
+                                """,
+                                (err_msg[:2000], rid),
+                            )
+                            conn.commit()
+
+                    elapsed = max(0.001, time.monotonic() - t_start)
+                    processed_total = total_ok + total_err
+                    rate = processed_total / elapsed
+                    remaining_now = cursor.execute(
+                        f"SELECT COUNT(*) FROM reports WHERE {where_sql}",
+                        tuple(base_params),
+                    ).fetchone()[0]
+                    eta_str = _format_eta(remaining_now / rate) if rate > 0 else "--:--:--"
+                    print(
+                        f"[LOTE] +{batch_ok} OK / {batch_err} ERRO | Acumulado: {total_ok} OK, {total_err} ERRO | "
+                        f"Taxa: {rate:.2f} rel/s | Restantes: {remaining_now} | ETA: {eta_str}",
+                        flush=True,
+                    )
+
+                    if args.max_reports > 0 and (total_ok + total_err) >= args.max_reports:
+                        print(
+                            f"Limite máximo atingido ({args.max_reports} relatórios). Encerrando worker.",
+                            flush=True,
+                        )
+                        break
+            finally:
+                signal.signal(signal.SIGINT, prev_sigint)
+                signal.signal(signal.SIGTERM, prev_sigterm)
 
         conn.close()
+        print(f"Worker finalizado (OK: {total_ok}, ERRO: {total_err}).", flush=True)
 
     elif args.command == "process-pdf":
         conn = get_connection()

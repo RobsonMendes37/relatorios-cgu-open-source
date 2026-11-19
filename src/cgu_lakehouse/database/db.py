@@ -41,8 +41,9 @@ def get_connection(db_path: Optional[str | Path] = None) -> sqlite3.Connection:
     """Returns a SQLite connection configured with WAL mode and foreign keys enabled."""
     target_path = Path(db_path) if db_path else DB_PATH
     target_path.parent.mkdir(parents=True, exist_ok=True)
-    conn = sqlite3.connect(str(target_path))
+    conn = sqlite3.connect(str(target_path), timeout=30.0)
     conn.row_factory = sqlite3.Row
+    conn.execute("PRAGMA busy_timeout = 30000;")
     conn.execute("PRAGMA journal_mode = WAL;")
     conn.execute("PRAGMA synchronous = NORMAL;")
     conn.execute("PRAGMA foreign_keys = ON;")

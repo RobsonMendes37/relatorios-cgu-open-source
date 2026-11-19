@@ -20,7 +20,7 @@ run:
 	$(PYTHON) -m cgu_lakehouse.cli serve --host 0.0.0.0 --port 8000
 
 worker:
-	$(PYTHON) -m cgu_lakehouse.cli worker --batch-size 10
+	$(PYTHON) -m cgu_lakehouse.cli worker --workers 6 --batch-size 24
 
 export:
 	$(PYTHON) -m cgu_lakehouse.cli export
