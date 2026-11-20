@@ -144,9 +144,13 @@ def _extract_vendor_from_table_row(
     return None
 
 
+_RE_ROW_MONETARY_NUM = re.compile(
+    r"^\s*R?\$?\s*([0-9]{1,3}(?:\.[0-9]{3})*(?:,[0-9]{2})|[0-9]+\.[0-9]{3})\s*$"
+)
+
+
 def _extract_row_monetary(row: List[str], unit_multiplier: float = 1.0) -> float:
     """Extracts the highest monetary value from a table row."""
-    re_num = re.compile(r"^\s*R?\$?\s*([0-9]{1,3}(?:\.[0-9]{3})*(?:,[0-9]{2})|[0-9]+\.[0-9]{3})\s*$")
     max_v = 0.0
     for cell in row:
         if not cell:
@@ -156,7 +160,7 @@ def _extract_row_monetary(row: List[str], unit_multiplier: float = 1.0) -> float
         if p and p > max_v:
             max_v = p
         else:
-            m = re_num.match(c_str)
+            m = _RE_ROW_MONETARY_NUM.match(c_str)
             if m:
                 try:
                     val = float(m.group(1).replace(".", "").replace(",", ".")) * unit_multiplier

@@ -492,7 +492,12 @@ def parse_pdf_to_payload(
             page_num = p_idx + 1
             page = doc[p_idx]
 
-            page_text = page.get_text("text") or ""
+            try:
+                textpage = page.get_textpage()
+                page_text = page.get_text("text", textpage=textpage) or ""
+            except Exception:
+                textpage = None
+                page_text = page.get_text("text") or ""
             char_count = len(page_text.strip())
             image_list = page.get_images()
             image_count = len(image_list)
@@ -523,8 +528,10 @@ def parse_pdf_to_payload(
             )
             current_section = section_type
 
-            # Extract tables with spatial cell bbox clipping
-            page_tables = extract_tables_from_fitz_page(page, page_num)
+            # Extract tables reusing cached page_text & textpage
+            page_tables = extract_tables_from_fitz_page(
+                page, page_num, page_text=page_text, textpage=textpage
+            )
             table_count_on_page = len(page_tables)
             for pt in page_tables:
                 extracted_tables.append(pt)

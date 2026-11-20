@@ -1,12 +1,13 @@
 """Command-line interface (CLI) for CGU Audit Lakehouse."""
 
 import argparse
+from collections import deque
 import os
 import signal
 import sys
 import json
 import time
-from concurrent.futures import ProcessPoolExecutor, as_completed
+from concurrent.futures import ProcessPoolExecutor, FIRST_COMPLETED, wait
 from pathlib import Path
 from typing import Dict, Any
 
@@ -231,141 +232,171 @@ def main():
 
         total_ok = 0
         total_err = 0
+        last_log_total = 0
         t_start = time.monotonic()
+        max_in_flight = max(workers * 3, batch_size)
+        in_flight: Dict[Any, Dict[str, Any]] = {}
+        submitted_ids: set = set()
+        prefetched_queue: deque = deque()
+
+        def _refill_queue() -> None:
+            fetch_n = max(max_in_flight * 4, len(submitted_ids) + max_in_flight * 2, 96)
+            rows = cursor.execute(
+                f"""
+                SELECT id, external_number, title, audited_unit, uf, published_date,
+                       executive_summary, locality, status, file_local_path
+                FROM reports
+                WHERE {where_sql}
+                ORDER BY {order_sql}
+                LIMIT ?
+                """,
+                (*base_params, fetch_n),
+            ).fetchall()
+            queued_ids = {j["id"] for j in prefetched_queue}
+            for rep in rows:
+                rid = rep["id"]
+                if rid in submitted_ids or rid in queued_ids:
+                    continue
+                pdf_path = Path(rep["file_local_path"]) if rep["file_local_path"] else PDF_DIR / f"{rid}.pdf"
+                prefetched_queue.append({
+                    "id": rid,
+                    "status": rep["status"],
+                    "pdf_path": str(pdf_path),
+                    "report_meta": {
+                        "id": rid,
+                        "external_number": rep["external_number"],
+                        "title": rep["title"],
+                        "audited_unit": rep["audited_unit"],
+                        "uf": rep["uf"],
+                        "published_date": rep["published_date"],
+                        "executive_summary": rep["executive_summary"],
+                        "locality": rep["locality"],
+                    },
+                })
+                queued_ids.add(rid)
+
+        def _persist_future_result(fut: Any, job: Dict[str, Any]) -> None:
+            nonlocal total_ok, total_err
+            rid = job["id"]
+            submitted_ids.discard(rid)
+            try:
+                out = fut.result()
+            except Exception as exc:
+                out = {"ok": False, "report_id": rid, "error": f"{type(exc).__name__}: {exc}"}
+
+            if out.get("ok"):
+                try:
+                    res = persist_parsed_payload(conn, out["payload"])
+                    total_ok += 1
+                    if args.delete_pdf_after:
+                        p_del = Path(out["pdf_path"])
+                        if p_del.exists():
+                            p_del.unlink(missing_ok=True)
+                    print(
+                        f"   [OK] #{rid}: {res['page_count']} pág, {res['tables_count']} tab, "
+                        f"{res['entities_count']} ent, Score: {res['quality_score']}% "
+                        f"(Total: {total_ok})",
+                        flush=True,
+                    )
+                except Exception as exc:
+                    conn.rollback()
+                    total_err += 1
+                    err_msg = f"PersistError: {type(exc).__name__}: {exc}"
+                    print(f"   [ERRO] Falha ao persistir relatório #{rid}: {err_msg}", flush=True)
+                    cursor.execute(
+                        """
+                        UPDATE reports
+                        SET status = 'QUARANTINE',
+                            error_message = ?,
+                            retry_count = COALESCE(retry_count, 0) + 1
+                        WHERE id = ?
+                        """,
+                        (err_msg[:2000], rid),
+                    )
+                    conn.commit()
+            else:
+                total_err += 1
+                err_msg = out.get("error") or "Unknown worker error"
+                print(f"   [ERRO] Falha no relatório #{rid}: {err_msg}", flush=True)
+                cursor.execute(
+                    """
+                    UPDATE reports
+                    SET status = 'QUARANTINE',
+                        error_message = ?,
+                        retry_count = COALESCE(retry_count, 0) + 1
+                    WHERE id = ?
+                    """,
+                    (err_msg[:2000], rid),
+                )
+                conn.commit()
 
         with ProcessPoolExecutor(max_workers=workers, initializer=_worker_ignore_signals) as executor:
             prev_sigint = signal.signal(signal.SIGINT, _handle_shutdown)
             prev_sigterm = signal.signal(signal.SIGTERM, _handle_shutdown)
             try:
                 while not stop_requested:
-                    fetch_limit = batch_size
-                    if args.max_reports > 0:
-                        remaining_cap = args.max_reports - (total_ok + total_err)
-                        if remaining_cap <= 0:
+                    while len(in_flight) < max_in_flight:
+                        if args.max_reports > 0 and (total_ok + total_err + len(in_flight)) >= args.max_reports:
+                            break
+                        if not prefetched_queue:
+                            _refill_queue()
+                            if not prefetched_queue:
+                                break
+                        job = prefetched_queue.popleft()
+                        submitted_ids.add(job["id"])
+                        fut = executor.submit(_download_and_parse_job, job)
+                        in_flight[fut] = job
+
+                    if not in_flight:
+                        if args.max_reports > 0 and (total_ok + total_err) >= args.max_reports:
                             print(
                                 f"Limite máximo atingido ({args.max_reports} relatórios). Encerrando worker.",
                                 flush=True,
                             )
-                            break
-                        fetch_limit = min(batch_size, remaining_cap)
-
-                    pending = cursor.execute(
-                        f"""
-                        SELECT id, external_number, title, audited_unit, uf, published_date,
-                               executive_summary, locality, status, file_local_path
-                        FROM reports
-                        WHERE {where_sql}
-                        ORDER BY {order_sql}
-                        LIMIT ?
-                        """,
-                        (*base_params, fetch_limit),
-                    ).fetchall()
-
-                    if not pending:
-                        print("Nenhum relatório pendente de processamento. Fila concluída!", flush=True)
+                        else:
+                            print("Nenhum relatório pendente de processamento. Fila concluída!", flush=True)
                         break
 
-                    jobs = []
-                    for rep in pending:
-                        rid = rep["id"]
-                        pdf_path = Path(rep["file_local_path"]) if rep["file_local_path"] else PDF_DIR / f"{rid}.pdf"
-                        jobs.append({
-                            "id": rid,
-                            "status": rep["status"],
-                            "pdf_path": str(pdf_path),
-                            "report_meta": {
-                                "id": rid,
-                                "external_number": rep["external_number"],
-                                "title": rep["title"],
-                                "audited_unit": rep["audited_unit"],
-                                "uf": rep["uf"],
-                                "published_date": rep["published_date"],
-                                "executive_summary": rep["executive_summary"],
-                                "locality": rep["locality"],
-                            },
-                        })
+                    done_futs, _ = wait(in_flight.keys(), return_when=FIRST_COMPLETED)
+                    for fut in done_futs:
+                        job = in_flight.pop(fut)
+                        _persist_future_result(fut, job)
 
-                    futures = {executor.submit(_download_and_parse_job, job): job for job in jobs}
-                    batch_ok = 0
-                    batch_err = 0
-
-                    for fut in as_completed(futures):
-                        job = futures[fut]
-                        rid = job["id"]
-                        try:
-                            out = fut.result()
-                        except Exception as exc:
-                            out = {"ok": False, "report_id": rid, "error": f"{type(exc).__name__}: {exc}"}
-
-                        if out.get("ok"):
-                            try:
-                                res = persist_parsed_payload(conn, out["payload"])
-                                total_ok += 1
-                                batch_ok += 1
-                                if args.delete_pdf_after:
-                                    p_del = Path(out["pdf_path"])
-                                    if p_del.exists():
-                                        p_del.unlink(missing_ok=True)
-                                print(
-                                    f"   [OK] #{rid}: {res['page_count']} pág, {res['tables_count']} tab, "
-                                    f"{res['entities_count']} ent, Score: {res['quality_score']}% "
-                                    f"(Total: {total_ok})",
-                                    flush=True,
-                                )
-                            except Exception as exc:
-                                conn.rollback()
-                                total_err += 1
-                                batch_err += 1
-                                err_msg = f"PersistError: {type(exc).__name__}: {exc}"
-                                print(f"   [ERRO] Falha ao persistir relatório #{rid}: {err_msg}", flush=True)
-                                cursor.execute(
-                                    """
-                                    UPDATE reports
-                                    SET status = 'QUARANTINE',
-                                        error_message = ?,
-                                        retry_count = COALESCE(retry_count, 0) + 1
-                                    WHERE id = ?
-                                    """,
-                                    (err_msg[:2000], rid),
-                                )
-                                conn.commit()
-                        else:
-                            total_err += 1
-                            batch_err += 1
-                            err_msg = out.get("error") or "Unknown worker error"
-                            print(f"   [ERRO] Falha no relatório #{rid}: {err_msg}", flush=True)
-                            cursor.execute(
-                                """
-                                UPDATE reports
-                                SET status = 'QUARANTINE',
-                                    error_message = ?,
-                                    retry_count = COALESCE(retry_count, 0) + 1
-                                WHERE id = ?
-                                """,
-                                (err_msg[:2000], rid),
-                            )
-                            conn.commit()
-
-                    elapsed = max(0.001, time.monotonic() - t_start)
                     processed_total = total_ok + total_err
-                    rate = processed_total / elapsed
-                    remaining_now = cursor.execute(
-                        f"SELECT COUNT(*) FROM reports WHERE {where_sql}",
-                        tuple(base_params),
-                    ).fetchone()[0]
-                    eta_str = _format_eta(remaining_now / rate) if rate > 0 else "--:--:--"
-                    print(
-                        f"[LOTE] +{batch_ok} OK / {batch_err} ERRO | Acumulado: {total_ok} OK, {total_err} ERRO | "
-                        f"Taxa: {rate:.2f} rel/s | Restantes: {remaining_now} | ETA: {eta_str}",
-                        flush=True,
-                    )
+                    if (
+                        processed_total - last_log_total >= batch_size
+                        or (args.max_reports > 0 and processed_total >= args.max_reports)
+                    ):
+                        last_log_total = processed_total
+                        elapsed = max(0.001, time.monotonic() - t_start)
+                        rate = processed_total / elapsed
+                        remaining_now = cursor.execute(
+                            f"SELECT COUNT(*) FROM reports WHERE {where_sql}",
+                            tuple(base_params),
+                        ).fetchone()[0]
+                        eta_str = _format_eta(remaining_now / rate) if rate > 0 else "--:--:--"
+                        print(
+                            f"[LOTE] Acumulado: {total_ok} OK, {total_err} ERRO | Em voo: {len(in_flight)} | "
+                            f"Taxa: {rate:.2f} rel/s | Restantes: {remaining_now} | ETA: {eta_str}",
+                            flush=True,
+                        )
 
-                    if args.max_reports > 0 and (total_ok + total_err) >= args.max_reports:
+                    if args.max_reports > 0 and processed_total >= args.max_reports:
+                        for f_rem in list(in_flight.keys()):
+                            f_rem.cancel()
                         print(
                             f"Limite máximo atingido ({args.max_reports} relatórios). Encerrando worker.",
                             flush=True,
                         )
                         break
+
+                if stop_requested and in_flight:
+                    for f_rem, j_rem in list(in_flight.items()):
+                        if f_rem.done():
+                            in_flight.pop(f_rem)
+                            _persist_future_result(f_rem, j_rem)
+                        else:
+                            f_rem.cancel()
             finally:
                 signal.signal(signal.SIGINT, prev_sigint)
                 signal.signal(signal.SIGTERM, prev_sigterm)

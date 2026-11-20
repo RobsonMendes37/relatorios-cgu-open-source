@@ -93,6 +93,9 @@ CORPORATE_SUFFIXES = [
     r"\bHOLDING\b",
     r"\bSOCIEDADE\s+UNIPESSOAL\b",
 ]
+_RE_ALL_CORPORATE_SUFFIXES = re.compile("|".join(CORPORATE_SUFFIXES), re.IGNORECASE)
+_RE_CANON_NON_ALNUM = re.compile(r"[^A-Z0-9\s]")
+_RE_CANON_WS = re.compile(r"\s+")
 
 
 def canonicalize_company_name(name: str) -> str:
@@ -109,12 +112,9 @@ def canonicalize_company_name(name: str) -> str:
     nfkd = unicodedata.normalize("NFKD", name.strip())
     without_accents = "".join(c for c in nfkd if not unicodedata.combining(c)).upper()
 
-    cleaned = without_accents
-    for pattern in CORPORATE_SUFFIXES:
-        cleaned = re.sub(pattern, " ", cleaned, flags=re.IGNORECASE)
-
-    cleaned = re.sub(r"[^A-Z0-9\s]", " ", cleaned)
-    cleaned = re.sub(r"\s+", " ", cleaned).strip()
+    cleaned = _RE_ALL_CORPORATE_SUFFIXES.sub(" ", without_accents)
+    cleaned = _RE_CANON_NON_ALNUM.sub(" ", cleaned)
+    cleaned = _RE_CANON_WS.sub(" ", cleaned).strip()
     return cleaned.lower()
 
 
@@ -487,6 +487,12 @@ TYPOLOGY_RULES = [
 ]
 
 
+_COMPILED_TYPOLOGY_RULES = [
+    (re.compile(pattern, re.IGNORECASE), cat, trail)
+    for pattern, cat, trail in TYPOLOGY_RULES
+]
+
+
 def classify_context_forensic(
     context_snippet: str,
     section_type: str = "PAGE_TEXT",
@@ -496,26 +502,22 @@ def classify_context_forensic(
     (entity_role, infraction_category, bracc_trail_group, is_negated)
     """
     is_negated = detect_negation(context_snippet)
+    matched_cat = "OUTRAS_IRREGULARIDADES"
+    matched_trail = "TRILHA_GERAL_IRREGULARIDADES"
+    finding_match = False
+
+    for compiled_re, cat, trail in _COMPILED_TYPOLOGY_RULES:
+        if compiled_re.search(context_snippet):
+            finding_match = True
+            matched_cat = cat
+            matched_trail = trail
+            break
 
     if section_type.upper() == "MANIFESTACAO":
         entity_role = "CITADO_EM_DEFESA"
     elif is_negated:
         entity_role = "AFASTADO_NEGACAO"
     else:
-        finding_match = False
-        for pattern, cat, trail in TYPOLOGY_RULES:
-            if re.search(pattern, context_snippet, re.IGNORECASE):
-                finding_match = True
-                break
         entity_role = "ALVO_ACHADO" if finding_match else "CONTEXTO_GERAL"
 
-    for pattern, cat, trail in TYPOLOGY_RULES:
-        if re.search(pattern, context_snippet, re.IGNORECASE):
-            return (entity_role, cat, trail, is_negated)
-
-    return (
-        entity_role,
-        "OUTRAS_IRREGULARIDADES",
-        "TRILHA_GERAL_IRREGULARIDADES",
-        is_negated,
-    )
+    return (entity_role, matched_cat, matched_trail, is_negated)

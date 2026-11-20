@@ -54,6 +54,13 @@ def audit_and_self_heal_report(
         "SELECT page_number, is_toc_page, table_count, mentions_table_in_text, page_text, is_scanned FROM report_pages WHERE report_id = ?",
         (report_id,),
     ).fetchall()
+    existing_table_pages = {
+        r["page_number"]
+        for r in cursor.execute(
+            "SELECT DISTINCT page_number FROM report_tables WHERE report_id = ?",
+            (report_id,),
+        ).fetchall()
+    }
 
     for p in pages:
         if p["is_toc_page"]:
@@ -64,12 +71,9 @@ def audit_and_self_heal_report(
 
         if mentions_table or RE_TABLE_MENTION.search(p_text):
             # Check existing tables on this page or immediately following page (when intro is at bottom of page N)
-            actual_tables = cursor.execute(
-                "SELECT COUNT(*) as c FROM report_tables WHERE report_id = ? AND page_number IN (?, ?)",
-                (report_id, p_num, p_num + 1),
-            ).fetchone()["c"]
+            has_nearby_table = (p_num in existing_table_pages) or ((p_num + 1) in existing_table_pages)
 
-            if actual_tables == 0:
+            if not has_nearby_table:
                 recovered = extract_whitespace_aligned_table(p_text)
                 if recovered:
                     cursor.execute(
