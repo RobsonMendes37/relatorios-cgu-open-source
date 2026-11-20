@@ -46,6 +46,9 @@ def get_connection(db_path: Optional[str | Path] = None) -> sqlite3.Connection:
     conn.execute("PRAGMA busy_timeout = 30000;")
     conn.execute("PRAGMA journal_mode = WAL;")
     conn.execute("PRAGMA synchronous = NORMAL;")
+    conn.execute("PRAGMA cache_size = -131072;")
+    conn.execute("PRAGMA temp_store = MEMORY;")
+    conn.execute("PRAGMA wal_autocheckpoint = 10000;")
     conn.execute("PRAGMA foreign_keys = ON;")
     ensure_schema_migrations(conn)
     return conn

@@ -658,16 +658,23 @@ def persist_parsed_payload(
     report_title = payload["report_title"]
     audited_unit = payload["audited_unit"]
 
-    # Idempotency: clean previous child rows for this report_id
+    # Idempotency: clean previous child rows for this report_id.
+    # Avoid scanning the unindexed FTS5 virtual table (O(N)) when the report has never been indexed.
+    had_prev_fts = bool(
+        cursor.execute("SELECT 1 FROM report_pages WHERE report_id = ? LIMIT 1", (report_id,)).fetchone()
+        or cursor.execute("SELECT 1 FROM report_tables WHERE report_id = ? LIMIT 1", (report_id,)).fetchone()
+        or cursor.execute("SELECT 1 FROM reports WHERE id = ? AND parsed_at IS NOT NULL", (report_id,)).fetchone()
+    )
     for table_name in (
         "report_pages",
         "report_sections",
         "report_tables",
         "report_entities",
         "report_embeddings",
-        "fts_search",
     ):
         cursor.execute(f"DELETE FROM {table_name} WHERE report_id = ?", (report_id,))
+    if had_prev_fts:
+        cursor.execute("DELETE FROM fts_search WHERE report_id = ?", (report_id,))
 
     parsed_pages = payload["parsed_pages"]
     if parsed_pages:
