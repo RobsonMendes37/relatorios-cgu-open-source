@@ -222,3 +222,74 @@ SELECT
     self_healed,
     status
 FROM reports;
+
+-- 10. Tabelas Imutaveis LLM v2 (Extracao Integral + Julgamento Forense com Quote Grounding)
+CREATE TABLE IF NOT EXISTS report_llm_extractions (
+    report_id INTEGER NOT NULL REFERENCES reports(id) ON DELETE CASCADE,
+    prompt_version TEXT NOT NULL,
+    model_id TEXT,
+    key_alias TEXT,
+    has_confirmed_irregularity INTEGER DEFAULT 0,
+    executive_summary_forensic TEXT,
+    findings_json TEXT DEFAULT '[]',
+    entities_json TEXT DEFAULT '[]',
+    recommendations_json TEXT DEFAULT '[]',
+    raw_json TEXT,
+    latency_ms INTEGER DEFAULT 0,
+    status TEXT DEFAULT 'OK',
+    created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+    PRIMARY KEY (report_id, prompt_version)
+);
+
+CREATE TABLE IF NOT EXISTS entity_llm_judgments (
+    report_id INTEGER NOT NULL REFERENCES reports(id) ON DELETE CASCADE,
+    cnpj TEXT NOT NULL,
+    prompt_version TEXT NOT NULL,
+    entity_name TEXT,
+    triage_model_id TEXT,
+    judge_model_id TEXT,
+    entity_role_llm TEXT NOT NULL,
+    typologies_json TEXT DEFAULT '[]',
+    cgu_status TEXT DEFAULT 'INCONCLUSIVA',
+    damage_brl REAL DEFAULT 0.0,
+    literal_quote TEXT,
+    quote_verified INTEGER DEFAULT 0,
+    confidence REAL DEFAULT 0.0,
+    judge_reviewed INTEGER DEFAULT 0,
+    judge_overrode INTEGER DEFAULT 0,
+    judge_rationale TEXT,
+    bracc_aligned_trails_json TEXT DEFAULT '[]',
+    raw_json TEXT,
+    created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+    PRIMARY KEY (report_id, cnpj, prompt_version)
+);
+
+CREATE INDEX IF NOT EXISTS idx_llm_judg_cnpj ON entity_llm_judgments(cnpj);
+CREATE INDEX IF NOT EXISTS idx_llm_judg_role ON entity_llm_judgments(entity_role_llm, cgu_status);
+
+CREATE VIEW IF NOT EXISTS v_llm_confirmed_targets AS
+SELECT
+    j.report_id,
+    j.cnpj,
+    j.entity_name,
+    j.prompt_version,
+    j.entity_role_llm,
+    j.typologies_json,
+    j.bracc_aligned_trails_json,
+    j.cgu_status,
+    j.damage_brl,
+    j.literal_quote,
+    j.quote_verified,
+    j.confidence,
+    j.judge_reviewed,
+    j.judge_overrode,
+    r.title,
+    r.service_type,
+    r.audited_unit,
+    r.uf,
+    r.published_date,
+    r.published_year
+FROM entity_llm_judgments j
+JOIN reports r ON r.id = j.report_id
+WHERE j.entity_role_llm = 'ALVO_IRREGULARIDADE_CONFIRMADA'
+  AND j.cgu_status = 'CONFIRMADA';

@@ -32,6 +32,13 @@ data/*.db
 data/*.db-wal
 data/*.db-shm
 data/pdfs/*.pdf
+data/benchmark_tcc_*.json*
+
+# Secrets
+.env
+.env.*
+!.env.example
+*.secret*
 
 # Pytest / Coverage
 .pytest_cache/
