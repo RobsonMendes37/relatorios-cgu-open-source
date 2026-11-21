@@ -471,3 +471,143 @@ def test_collusion_role_view_severity_and_clean_name_priority(tmp_path):
         assert view_cnpjs == ["12345678000195", "34816295000190"]
     finally:
         conn.close()
+
+
+def test_v22_escalation_inconclusive_damage_and_digest_reconciliation(tmp_path):
+    """Verifies Judge escalation for INCONCLUSIVA/damage_brl>0 and deterministic removal of non-target CNPJs from Digest."""
+    conn, _ = _seed_sample_db(tmp_path)
+    try:
+        judged_cnpjs = []
+
+        def handler(request: httpx.Request) -> httpx.Response:
+            body = json.loads(request.content.decode("utf-8"))
+            tag = body.get("job_tag", "")
+            if tag.startswith("digest-"):
+                return httpx.Response(
+                    200,
+                    json={
+                        "ok": True,
+                        "model_id": "gemini-3.5-flash-lite",
+                        "key_alias": "key_01",
+                        "latency_ms": 60,
+                        "parsed_json": {
+                            "tem_irregularidade_confirmada": True,
+                            "gravidade_relatorio": "IRREGULARIDADE_GRAVE_COM_EMPRESA",
+                            "orgao_auditado_tipo": "Instituto Federal",
+                            "resumo_forense": "Sobrepreço de R$ 120 mil.",
+                            "achados": [
+                                {
+                                    "titulo": "Sobrepreço",
+                                    "tipologia": "SUPERFATURAMENTO_SOBREPRECO",
+                                    "descricao": "Sobrepreço.",
+                                    "valor_dano_brl": 120000.0,
+                                    "cnpjs_envolvidos": ["12.345.678/0001-95", "34.816.295/0001-90"],
+                                    "evidencia_literal": "sobrepreço de R$ 120.000,00 pela contratada ALFA REDES LTDA",
+                                }
+                            ],
+                            "entidades_citadas": [],
+                            "recomendacoes_chave": [],
+                        },
+                    },
+                )
+            if tag.startswith("triage-"):
+                return httpx.Response(
+                    200,
+                    json={
+                        "ok": True,
+                        "model_id": "gemini-3.5-flash-lite",
+                        "key_alias": "key_02",
+                        "latency_ms": 70,
+                        "parsed_json": {
+                            "julgamentos": [
+                                {
+                                    "cnpj": "12345678000195",
+                                    "entity_name": "ALFA REDES LTDA",
+                                    # Simulates conflicting REGULAR + INCONCLUSIVA (must escalate to Judge!)
+                                    "papel": "BENEFICIARIO_CONTRATADO_REGULAR",
+                                    "tipologias": [],
+                                    "status_cgu": "INCONCLUSIVA",
+                                    "dano_brl": 0.0,
+                                    "evidencia_literal": "sobrepreço de R$ 120.000,00 pela contratada ALFA REDES LTDA",
+                                    "confianca": 0.95,
+                                },
+                                {
+                                    "cnpj": "34816295000190",
+                                    "entity_name": "FORNECEDOR COTADO SA",
+                                    "papel": "FORNECEDOR_COTACAO_REFERENCIA",
+                                    "tipologias": [],
+                                    "status_cgu": "AFASTADA",
+                                    "dano_brl": 0.0,
+                                    "evidencia_literal": "um dos fornecedores cotados pelo Instituto (CNPJ 34.816.295/0001-90)",
+                                    "confianca": 0.96,
+                                },
+                                {
+                                    "cnpj": "59764126000266",
+                                    "entity_name": "BETA LTDA",
+                                    # Simulates INDICIO_EM_APURACAO with damage > 0 (must escalate to Judge!)
+                                    "papel": "INDICIO_EM_APURACAO",
+                                    "tipologias": ["PAGAMENTO_SEM_LASTRO"],
+                                    "status_cgu": "INCONCLUSIVA",
+                                    "dano_brl": 50000.0,
+                                    "evidencia_literal": "pagamento antecipado sem comprovação em favor da empresa da tabela abaixo",
+                                    "confianca": 0.92,
+                                },
+                            ]
+                        },
+                    },
+                )
+
+            prompt_txt = body.get("prompt", "")
+            cnpj = "12345678000195" if "12345678000195" in prompt_txt else "59764126000266"
+            judged_cnpjs.append(cnpj)
+            return httpx.Response(
+                200,
+                json={
+                    "ok": True,
+                    "model_id": "gemini-3.6-flash",
+                    "key_alias": "key_03",
+                    "latency_ms": 90,
+                    "parsed_json": {
+                        "cnpj": cnpj,
+                        "entity_name": "ALFA REDES LTDA" if cnpj == "12345678000195" else "BETA LTDA",
+                        "mantem_alvo": True,
+                        "papel_final": "ALVO_IRREGULARIDADE_CONFIRMADA",
+                        "tipologias_finais": ["SUPERFATURAMENTO_SOBREPRECO"] if cnpj == "12345678000195" else ["PAGAMENTO_SEM_LASTRO"],
+                        "status_cgu_final": "CONFIRMADA",
+                        "dano_brl_final": 120000.0 if cnpj == "12345678000195" else 50000.0,
+                        "evidencia_literal": (
+                            "sobrepreço de R$ 120.000,00 pela contratada ALFA REDES LTDA"
+                            if cnpj == "12345678000195"
+                            else "pagamento antecipado sem comprovação em favor da empresa da tabela abaixo"
+                        ),
+                        "confianca_final": 0.96,
+                        "justificativa_juiz": "Corrigido pelo Juiz.",
+                    },
+                },
+            )
+
+        args = argparse.Namespace(
+            gateway_url="http://gateway.local",
+            micro_batch_size=8,
+            prompt_version="v2.2",
+            skip_judge=False,
+            overwrite=True,
+        )
+
+        async def _run():
+            async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as client:
+                return await process_single_report(2001175, conn, client, asyncio.Semaphore(4), args)
+
+        res = asyncio.run(_run())
+        assert sorted(judged_cnpjs) == ["12345678000195", "59764126000266"]
+        assert res["judge_reviewed"] == 2
+        assert res["confirmed_targets"] == 2
+
+        row = conn.execute(
+            "SELECT findings_json FROM report_llm_extractions WHERE report_id = 2001175 AND prompt_version = 'v2.2'"
+        ).fetchone()
+        findings = json.loads(row["findings_json"])
+        # Non-target benign quote vendor 34.816.295/0001-90 deterministically stripped from Digest finding
+        assert findings[0]["cnpjs_envolvidos"] == ["12.345.678/0001-95"]
+    finally:
+        conn.close()

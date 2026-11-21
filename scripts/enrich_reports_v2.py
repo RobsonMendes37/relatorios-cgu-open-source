@@ -92,15 +92,15 @@ DIGEST_SYSTEM_PROMPT = (
 TRIAGE_SYSTEM_PROMPT = (
     "Você é um Especialista em Auditoria Pública Brasileira e Detecção de Fraudes (CGU / TCU). "
     "Para CADA bloco [ENTIDADE i] (com CNPJ e Evidence Pack), extraia em 'entity_name' a razão social/nome exato associado EXCLUSIVAMENTE àquele CNPJ no texto (nunca copie o nome de outra empresa/órgão vizinho nem número de processo/pregão) e classifique o papel REAL daquela empresa:\n"
-    "- ALVO_IRREGULARIDADE_CONFIRMADA (status_cgu=CONFIRMADA): empresa/entidade privada acusada, favorecida ou contratada com irregularidade/dano/infração confirmada pela CGU.\n"
+    "- ALVO_IRREGULARIDADE_CONFIRMADA (status_cgu=CONFIRMADA): empresa/entidade privada acusada, favorecida ou contratada com irregularidade/dano/infração confirmada pela CGU (inclui pagamentos sem comprovação da regular aplicação à contratada e violação comprovada a princípios como impessoalidade/moralidade).\n"
     "- PARTICIPANTE_CONLUIO_COTACAO (status_cgu=CONFIRMADA): empresa que enviou cotação/proposta simulada ou fraudulenta, possui sócios/endereço/IP em comum com concorrentes, CNPJ baixado/inapto/de fachada, ou participou de montagem/conluio em pesquisa de preços ou dispensa.\n"
     "- INDICIO_EM_APURACAO (status_cgu=INCONCLUSIVA): irregularidade ainda em apuração, contraditório ou recomendação preventiva sem imputação definitiva.\n"
     "- FORNECEDOR_COTACAO_REFERENCIA (status_cgu=AFASTADA): empresa citada APENAS em pesquisa de preços legítima, orçamento referencial idôneo ou ata/pregão paradigma de mercado sem indício de conluio.\n"
-    "- BENEFICIARIO_CONTRATADO_REGULAR: contratada/participante regular sem irregularidade imputada a ela (ou falha exclusivamente formal do gestor público sem culpa/benefício irregular da empresa).\n"
+    "- BENEFICIARIO_CONTRATADO_REGULAR: contratada/participante regular sem irregularidade imputada a ela (PROIBIDO usar BENEFICIARIO_CONTRATADO_REGULAR quando o texto apontar impropriedade, violação de impessoalidade/moralidade, dano ou pagamento não comprovado envolvendo a entidade — nesses casos use ALVO_IRREGULARIDADE_CONFIRMADA ou INDICIO_EM_APURACAO e NUNCA combine papel regular com status_cgu=INCONCLUSIVA!).\n"
     "- ORGAO_PUBLICO: órgão público, prefeitura, fundo municipal, ministério, universidade/instituto federal ou entidade estatal.\n"
     "- DEFESA_ACOLHIDA (status_cgu=AFASTADA): responsabilidade formalmente afastada ou justificativa acolhida pela CGU.\n"
     "- OUTRO: menção incidental.\n"
-    "OBRIGATÓRIO: devolva exatamente 1 julgamento por CNPJ informado, preencha 'entity_name' com o nome limpo extraído do texto, e preencha evidencia_literal com uma frase CONTÍNUA copiada literalmente do Evidence Pack correspondente (15 a 220 caracteres)."
+    "OBRIGATÓRIO: devolva exatamente 1 julgamento por CNPJ informado, preencha 'entity_name' com o nome limpo extraído do texto, e preencha evidencia_literal com uma frase CONTÍNUA copiada literalmente do Evidence Pack correspondente (15 a 220 caracteres). Ao citar tabela, copie UMA única linha contínua da tabela (nunca junte o título da tabela com uma linha distante pulando colunas)."
 )
 
 JUDGE_SYSTEM_PROMPT = (
@@ -108,10 +108,10 @@ JUDGE_SYSTEM_PROMPT = (
     "Examine com ceticismo o rótulo sugerido na Triagem e confira no Evidence Pack:\n"
     "1) Cotação legítima vs. Conluio: se a empresa foi apenas referência idônea de preço/ata sem vínculo suspeito, rebaixe para FORNECEDOR_COTACAO_REFERENCIA (mantem_alvo=false); se houver evidência de proposta fictícia, simulação, sócios em comum ou CNPJ inapto/baixado, confirme PARTICIPANTE_CONLUIO_COTACAO (mantem_alvo=true, status_cgu_final=CONFIRMADA).\n"
     "2) Trata-se de órgão público, autarquia, universidade/IF, UASG, fundo municipal ou unidade gestora? Se sim -> ORGAO_PUBLICO (mantem_alvo=false).\n"
-    "3) O achado trata apenas de falha interna/formal do gestor público sem participação ou benefício irregular dessa empresa? Se sim -> BENEFICIARIO_CONTRATADO_REGULAR ou OUTRO (mantem_alvo=false).\n"
+    "3) O achado trata apenas de falha interna/formal do gestor público sem participação, benefício irregular ou pagamento sem comprovação à empresa? Se houver pagamento não comprovado à empresa ou violação a impessoalidade/moralidade imputada à entidade, NÃO deixe como BENEFICIARIO_CONTRATADO_REGULAR: classifique como ALVO_IRREGULARIDADE_CONFIRMADA (mantem_alvo=true) ou INDICIO_EM_APURACAO conforme o texto.\n"
     "4) A irregularidade citada pertence a OUTRA empresa mencionada no mesmo parágrafo/tabela?\n"
     "5) A defesa foi acolhida ou o prejuízo foi elidido?\n"
-    "Confirme ou corrija 'entity_name' para a razão social exata daquele CNPJ no texto (nunca número de processo ou nome de empresa vizinha). "
+    "Confirme ou corrija 'entity_name' para a razão social exata daquele CNPJ no texto (nunca número de processo ou nome de empresa vizinha). Ao citar tabela, copie UMA única linha contínua da tabela sem pular colunas. "
     "Se o papel ALVO_IRREGULARIDADE_CONFIRMADA ou PARTICIPANTE_CONLUIO_COTACAO resistir à auditoria, mantenha mantem_alvo=true e forneça a melhor evidencia_literal contínua do texto; "
     "caso contrário, corrija mantem_alvo=false e ajuste papel_final/status_cgu_final com justificativa objetiva."
 )
@@ -497,7 +497,7 @@ async def process_single_report(
     for d in triage_outputs:
         triage_by_cnpj.update(d)
 
-    # Stage B Adversarial Judge on targets, collusive quotes, low-confidence, or unverified quotes
+    # Stage B Adversarial Judge on targets, collusive quotes, pending/damaged entities, low-confidence, or unverified quotes
     judge_tasks = {}
     triage_grounding: Dict[str, bool] = {}
     target_roles = {
@@ -512,6 +512,9 @@ async def process_single_report(
             not args.skip_judge
             and (
                 t_item.papel in target_roles
+                or t_item.papel == EntityRoleLLM.INDICIO_EM_APURACAO.value
+                or t_item.status_cgu == "INCONCLUSIVA"
+                or t_item.dano_brl > 0.0
                 or t_item.confianca < 0.80
                 or not qv
             )
@@ -555,17 +558,6 @@ async def process_single_report(
                         f"  [WARN] Stage B Judge fallback failed for #{report_id} CNPJ={cnpj}: {type(fb_exc).__name__}: {fb_exc}",
                         flush=True,
                     )
-
-    # Persist atomically on coordinator SQLite connection
-    if digest_out is not None:
-        gw_d, parsed_d = digest_out
-        persist_digest_result(
-            conn,
-            report_id=report_id,
-            prompt_version=args.prompt_version,
-            gateway_res=gw_d,
-            parsed=parsed_d,
-        )
 
     final_rows: List[Dict[str, Any]] = []
     overrides = 0
@@ -631,6 +623,34 @@ async def process_single_report(
                     "raw_json": {"triage": t_item.model_dump()},
                 }
             )
+
+    # Reconcile Digest findings against verified Entity Judgments before atomic persistence
+    if digest_out is not None:
+        gw_d, parsed_d = digest_out
+        non_target_cnpjs = {
+            r["cnpj"]
+            for r in final_rows
+            if r["entity_role_llm"]
+            in (
+                EntityRoleLLM.FORNECEDOR_COTACAO_REFERENCIA.value,
+                EntityRoleLLM.ORGAO_PUBLICO.value,
+                EntityRoleLLM.DEFESA_ACOLHIDA.value,
+            )
+        }
+        if non_target_cnpjs:
+            for finding in parsed_d.achados:
+                finding.cnpjs_envolvidos = [
+                    c
+                    for c in finding.cnpjs_envolvidos
+                    if "".join(ch for ch in str(c) if ch.isdigit()) not in non_target_cnpjs
+                ]
+        persist_digest_result(
+            conn,
+            report_id=report_id,
+            prompt_version=args.prompt_version,
+            gateway_res=gw_d,
+            parsed=parsed_d,
+        )
 
     persist_entity_judgments(conn, final_rows)
     confirmed_cnt = sum(
@@ -699,9 +719,9 @@ def main() -> None:
     parser.add_argument("--report-ids", default=None, help="Comma-separated list of explicit report IDs")
     parser.add_argument("--wave", choices=["pilot", "1", "2", "all"], default="pilot", help="Target wave")
     parser.add_argument("--limit", type=int, default=0, help="Max reports (0 = all in selection)")
-    parser.add_argument("--concurrency", type=int, default=10, help="Concurrent gateway requests")
+    parser.add_argument("--concurrency", type=int, default=5, help="Concurrent gateway requests")
     parser.add_argument("--micro-batch-size", type=int, default=8, help="Entities per Stage A micro-batch")
-    parser.add_argument("--prompt-version", default="v2.1", help="Prompt provenance tag")
+    parser.add_argument("--prompt-version", default="v2.2", help="Prompt provenance tag")
     parser.add_argument("--skip-judge", action="store_true", help="Skip Stage B Adversarial Judge")
     parser.add_argument("--overwrite", action="store_true", help="Re-run even if prompt_version exists")
     parser.add_argument("--db-path", type=Path, default=DB_PATH, help="SQLite DB path")
