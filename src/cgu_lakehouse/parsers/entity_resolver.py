@@ -10,17 +10,42 @@ from .validators import (
     classify_context_forensic,
     parse_monetary_amount,
     is_public_organ_name,
+    is_noisy_entity_name,
+    validate_name_for_cnpj_context,
+    build_alias_patterns,
     RE_CNPJ_RAW,
     RE_COMPANY_BY_SUFFIX,
     RE_COMPANY_BY_PREFIX,
 )
 
 ROLE_PRIORITY = {
-    "ALVO_ACHADO": 4,
-    "CITADO_EM_DEFESA": 3,
-    "AFASTADO_NEGACAO": 2,
+    "ALVO_ACHADO": 5,
+    "CITADO_EM_DEFESA": 4,
+    "AFASTADO_NEGACAO": 3,
+    "FORNECEDOR_COTACAO_REFERENCIA": 2,
+    "EMITENTE_ATESTADO": 2,
+    "ORGAO_PUBLICO": 2,
     "CONTEXTO_GERAL": 1,
 }
+
+_RE_PRIVATE_JOIN_PREFIX = re.compile(
+    r"(?:^|[,;]\s*|\b(?:entre\s+o|entre\s+a|e\s+a|e\s+o|com\s+a|com\s+o|pela|pelo)\s+)",
+    re.IGNORECASE,
+)
+
+
+def extract_local_pre_cnpj_text(text: str, cnpj_pos: int, window: int = 140) -> str:
+    """Slices the immediate local clause preceding a CNPJ without crossing prior CNPJs or sentence boundaries."""
+    if not text or cnpj_pos <= 0:
+        return ""
+    pre_ctx = text[max(0, cnpj_pos - window) : cnpj_pos]
+    last_prev_end = 0
+    for prev_m in RE_CNPJ_RAW.finditer(pre_ctx):
+        last_prev_end = prev_m.end()
+    if last_prev_end > 0:
+        pre_ctx = pre_ctx[last_prev_end:]
+    local_clause = re.split(r"[.;]\s+(?=[A-ZÀ-Ÿ])", pre_ctx)[-1]
+    return local_clause.strip(" ,;:–—-(")
 
 RE_VENDOR_BEFORE_CNPJ = re.compile(
     r"(?:empresa|contratada|fornecedora|licitante|sociedade|entidade|firma|favor\s+de|com\s+a)\s+"
@@ -79,7 +104,7 @@ def _extract_vendor_from_same_cell(cell_str: str, cnpj_start: int) -> Optional[s
         return None
     if re.match(r"^(?:CNPJ|CPF|Razão\s+Social|Empresa|Fornecedor|Beneficiário)$", candidate, re.IGNORECASE):
         return None
-    if is_public_organ_name(candidate):
+    if is_public_organ_name(candidate) or is_noisy_entity_name(candidate):
         return None
 
     cleaned = clean_company_raw_name(candidate)
@@ -102,12 +127,12 @@ def _extract_vendor_from_table_row(
         m_suf = RE_COMPANY_BY_SUFFIX.search(cell)
         if m_suf:
             cleaned = clean_company_raw_name(m_suf.group(0))
-            if cleaned:
+            if cleaned and not is_public_organ_name(cleaned) and not is_noisy_entity_name(cleaned):
                 return cleaned
         m_pre = RE_COMPANY_BY_PREFIX.search(cell)
         if m_pre:
             cleaned = clean_company_raw_name(m_pre.group(0))
-            if cleaned:
+            if cleaned and not is_public_organ_name(cleaned) and not is_noisy_entity_name(cleaned):
                 return cleaned
 
     # 2. Check column immediately before or after CNPJ column (or column whose header says Empresa/Fornecedor/Contratada)
@@ -131,14 +156,19 @@ def _extract_vendor_from_table_row(
         cell = str(row[idx] or "").strip()
         if not cell or len(cell) < 3:
             continue
-        # Skip pure numbers, dates, or CNPJs
-        if re.match(r"^[\d.,/\-\sR$%]+$", cell):
+        # Skip pure numbers, dates, process codes, or CNPJs
+        if re.match(r"^[\d.,/\-\sR$%]+$", cell) or is_noisy_entity_name(cell):
             continue
         # Clean leading list index (e.g. '1 – Premobras Pré -Moldados' -> 'Premobras Pré-Moldados')
         cleaned = RE_CLEAN_CELL_VENDOR.sub("", cell).strip(" –—-.,;:")
         cleaned = re.sub(r"\s*-\s*", "-", cleaned) if " -" in cleaned else cleaned
         cleaned = re.sub(r"\s+", " ", cleaned).strip()
-        if len(cleaned) >= 3 and not re.match(r"^(?:Sim|Não|Total|Subtotal|Item|Contrato)$", cleaned, re.IGNORECASE):
+        if (
+            len(cleaned) >= 3
+            and not is_public_organ_name(cleaned)
+            and not is_noisy_entity_name(cleaned)
+            and not re.match(r"^(?:Sim|Não|Total|Subtotal|Item|Contrato)$", cleaned, re.IGNORECASE)
+        ):
             return cleaned
 
     return None
@@ -212,9 +242,19 @@ def resolve_and_enrich_report_entities(
                     raw_cnpj = m_cnpj.group(0)
                     status, digits, root, conf = extract_cnpj_info(raw_cnpj)
                     if status in ("CNPJ", "CNPJ_DIGITO_DIVERGENTE"):
-                        vendor_name = _extract_vendor_from_same_cell(cell_str, m_cnpj.start())
-                        if not vendor_name:
-                            vendor_name = _extract_vendor_from_table_row(row_cells, headers, col_idx)
+                        pre_cell = extract_local_pre_cnpj_text(cell_str, m_cnpj.start(), window=140)
+                        row_is_public = is_public_organ_name(pre_cell) if pre_cell else False
+                        vendor_name = None if row_is_public else _extract_vendor_from_same_cell(cell_str, m_cnpj.start())
+                        if not row_is_public and not vendor_name:
+                            # Check whether adjacent entity cell explicitly identifies a public organ
+                            adj_cell = row_cells[col_idx - 1] if col_idx > 0 else (row_cells[col_idx + 1] if col_idx + 1 < len(row_cells) else "")
+                            if is_public_organ_name(adj_cell):
+                                row_is_public = True
+                            else:
+                                vendor_name = _extract_vendor_from_table_row(row_cells, headers, col_idx)
+                        row_role = "ORGAO_PUBLICO" if row_is_public else role
+                        row_cat = "OUTRAS_IRREGULARIDADES" if row_is_public else cat
+                        row_trail = "TRILHA_GERAL_IRREGULARIDADES" if row_is_public else trail
                         canon = canonicalize_company_name(vendor_name) if vendor_name else None
                         all_raw.append({
                             "report_id": report_id,
@@ -226,9 +266,9 @@ def resolve_and_enrich_report_entities(
                             "cnpj_root": root,
                             "entity_name": vendor_name,
                             "canonical_name": canon,
-                            "entity_role": role,
-                            "infraction_category": cat,
-                            "bracc_trail_group": trail,
+                            "entity_role": row_role,
+                            "infraction_category": row_cat,
+                            "bracc_trail_group": row_trail,
                             "is_negated": 1 if is_neg else 0,
                             "monetary_amount_brl": row_monetary,
                             "confidence_score": conf,
@@ -243,49 +283,82 @@ def resolve_and_enrich_report_entities(
     for ent in all_raw:
         by_page.setdefault(ent["page_number"], []).append(ent)
 
-    for p_num, ents in by_page.items():
-        p_text = page_map.get(p_num, {}).get("page_text", "")
-        cnpjs = [e for e in ents if e["entity_type"] in ("CNPJ", "CNPJ_DIGITO_DIVERGENTE")]
-        companies = [e for e in ents if e["entity_type"] == "RAZAO_SOCIAL" and e.get("canonical_name")]
+    public_organ_cnpjs = {
+        e["normalized_value"]
+        for e in all_raw
+        if e["entity_type"] in ("CNPJ", "CNPJ_DIGITO_DIVERGENTE") and e.get("entity_role") == "ORGAO_PUBLICO"
+    }
 
-        # If there is exactly 1 CNPJ and 1 RAZAO_SOCIAL on the page, link them directly
+    for p_num, ents in by_page.items():
+        cnpjs = [e for e in ents if e["entity_type"] in ("CNPJ", "CNPJ_DIGITO_DIVERGENTE")]
+        companies = [
+            e
+            for e in ents
+            if e["entity_type"] == "RAZAO_SOCIAL"
+            and e.get("canonical_name")
+            and not is_public_organ_name(e.get("entity_name"))
+            and not is_noisy_entity_name(e.get("entity_name"))
+        ]
+
+        # Pre-CNPJ public organ gate for prose occurrences (prevents neighbor name bleed onto public organs)
+        for c_ent in cnpjs:
+            ctx = c_ent.get("context_snippet") or ""
+            raw_c = c_ent.get("raw_value") or ""
+            c_pos = ctx.find(raw_c) if raw_c else -1
+            if c_pos > 0:
+                local_clause = extract_local_pre_cnpj_text(ctx, c_pos, window=140)
+                if local_clause and is_public_organ_name(local_clause):
+                    # Ensure no private corporate cue immediately follows the organ inside the same clause
+                    if not RE_COMPANY_BY_SUFFIX.search(local_clause):
+                        c_ent["entity_role"] = "ORGAO_PUBLICO"
+                        c_ent["infraction_category"] = "OUTRAS_IRREGULARIDADES"
+                        c_ent["bracc_trail_group"] = "TRILHA_GERAL_IRREGULARIDADES"
+                        c_ent["entity_name"] = None
+                        c_ent["canonical_name"] = None
+                        public_organ_cnpjs.add(c_ent["normalized_value"])
+
+        # If there is exactly 1 CNPJ and 1 RAZAO_SOCIAL on the page, link them only if not public organ and context agrees
         if len(cnpjs) == 1 and len(companies) == 1:
             c_ent = cnpjs[0]
             r_ent = companies[0]
-            if not c_ent.get("entity_name"):
-                c_ent["entity_name"] = r_ent["entity_name"]
-                c_ent["canonical_name"] = r_ent["canonical_name"]
-            if not r_ent.get("cnpj_root"):
-                r_ent["cnpj_root"] = c_ent["cnpj_root"]
+            if c_ent.get("entity_role") != "ORGAO_PUBLICO" and c_ent["normalized_value"] not in public_organ_cnpjs:
+                ctx = c_ent.get("context_snippet") or ""
+                raw_c = c_ent.get("raw_value") or ""
+                c_pos = ctx.find(raw_c) if raw_c else -1
+                pre_local = extract_local_pre_cnpj_text(ctx, c_pos, window=160) if c_pos > 0 else ctx
+                if not c_ent.get("entity_name") and (
+                    not pre_local or validate_name_for_cnpj_context(r_ent["entity_name"], [pre_local, ctx])
+                ):
+                    c_ent["entity_name"] = r_ent["entity_name"]
+                    c_ent["canonical_name"] = r_ent["canonical_name"]
+                if not r_ent.get("cnpj_root") and c_ent.get("entity_name"):
+                    r_ent["cnpj_root"] = c_ent["cnpj_root"]
 
-        # Proximity linking in page_text or context_snippet (only when single CNPJ in snippet to prevent row bleed)
+        # Proximity linking in context_snippet with strict pre-CNPJ window guard
         for c_ent in cnpjs:
+            if c_ent.get("entity_role") == "ORGAO_PUBLICO" or c_ent["normalized_value"] in public_organ_cnpjs:
+                continue
             if c_ent.get("source_origin") == "TABLE_CELL" and c_ent.get("entity_name"):
                 continue
             ctx = c_ent.get("context_snippet") or ""
-            # If snippet contains more than 1 CNPJ, it is a dense list/table; rely on TABLE_CELL or immediate adjacency
             cnpjs_in_ctx = RE_CNPJ_RAW.findall(ctx)
+            raw_c = c_ent.get("raw_value") or ""
+            c_pos = ctx.find(raw_c) if raw_c else -1
+            local_clause = extract_local_pre_cnpj_text(ctx, c_pos, window=140) if c_pos > 0 else ctx
+
             if not c_ent.get("entity_name") and ctx:
-                # 2a. Check immediate vendor name right before this CNPJ in ctx
-                raw_c = c_ent.get("raw_value") or ""
-                c_pos = ctx.find(raw_c) if raw_c else -1
-                pre_ctx = ctx[:c_pos] if c_pos > 0 else ctx
-                # Prevent bleeding across multiple CNPJs in the same sentence
-                last_prev_end = 0
-                for prev_m in RE_CNPJ_RAW.finditer(pre_ctx):
-                    last_prev_end = prev_m.end()
-                if last_prev_end > 0:
-                    pre_ctx = pre_ctx[last_prev_end:]
-                # Keep only the local sentence before the CNPJ to avoid cross-sentence bleeding
-                local_clause = re.split(r"[.;]\s+(?=[A-ZÀ-Ÿ])", pre_ctx)[-1]
                 m_v = RE_VENDOR_BEFORE_CNPJ.search(local_clause + " CNPJ")
                 if m_v:
                     cleaned_v = clean_company_raw_name(m_v.group(1))
-                    if cleaned_v and not RE_CNPJ_RAW.search(cleaned_v) and not is_public_organ_name(cleaned_v):
+                    if (
+                        cleaned_v
+                        and not RE_CNPJ_RAW.search(cleaned_v)
+                        and not is_public_organ_name(cleaned_v)
+                        and not is_noisy_entity_name(cleaned_v)
+                    ):
                         c_ent["entity_name"] = cleaned_v
                         c_ent["canonical_name"] = canonicalize_company_name(cleaned_v)
                 else:
-                    # Fallback for 2017 RDE style: "ARAÚJO PONTES ENGENHARIA E ARQUITETURA LTDA, CNPJ ..."
                     cue_stripped = local_clause
                     for _ in range(3):
                         nxt = RE_TRAILING_CNPJ_CUE.sub("", cue_stripped)
@@ -305,30 +378,36 @@ def resolve_and_enrich_report_entities(
                                 and re.search(r"[A-ZÀ-ÖØ-Þ]{2,}", cleaned_v)
                                 and not RE_CNPJ_RAW.search(cleaned_v)
                                 and not is_public_organ_name(cleaned_v)
+                                and not is_noisy_entity_name(cleaned_v)
                             ):
                                 c_ent["entity_name"] = cleaned_v
                                 c_ent["canonical_name"] = canon_v
+                    if not c_ent.get("entity_name") and local_clause:
+                        # Title-case corporate suffix/prefix directly inside the local pre-CNPJ clause
+                        for pat in (RE_COMPANY_BY_SUFFIX, RE_COMPANY_BY_PREFIX):
+                            matches_lc = list(pat.finditer(local_clause))
+                            if matches_lc:
+                                cleaned_v = clean_company_raw_name(matches_lc[-1].group(0))
+                                if cleaned_v and not RE_CNPJ_RAW.search(cleaned_v):
+                                    c_ent["entity_name"] = cleaned_v
+                                    c_ent["canonical_name"] = canonicalize_company_name(cleaned_v)
+                                    break
 
             if not c_ent.get("entity_name") and len(cnpjs_in_ctx) <= 1 and ctx:
-                # 2b. Match closest RAZAO_SOCIAL in local prose before/around CNPJ
-                raw_c = c_ent.get("raw_value") or ""
-                c_pos = ctx.find(raw_c) if raw_c else len(ctx) // 2
-                local_ctx = re.split(r"\.\s+(?=[A-ZÀ-Ÿ])", ctx[:c_pos])[-1] + ctx[c_pos:]
+                # 2b. Match closest RAZAO_SOCIAL strictly validated against pre-CNPJ clause
                 best_r = None
                 best_dist = 10**9
                 for r_ent in companies:
                     if r_ent.get("cnpj_root") and c_ent.get("cnpj_root") and r_ent["cnpj_root"] != c_ent["cnpj_root"]:
                         continue
                     r_name = r_ent.get("entity_name") or ""
-                    r_canon = r_ent.get("canonical_name") or ""
-                    pos = local_ctx.find(r_name) if r_name else -1
-                    if pos == -1 and r_canon and r_canon in canonicalize_company_name(local_ctx):
-                        pos = len(local_ctx) // 2
-                    if pos != -1:
-                        dist = abs(len(re.split(r"\.\s+(?=[A-ZÀ-Ÿ])", ctx[:c_pos])[-1]) - pos)
-                        if dist < best_dist:
-                            best_dist = dist
-                            best_r = r_ent
+                    if local_clause and not validate_name_for_cnpj_context(r_name, [local_clause]):
+                        continue
+                    pos = local_clause.find(r_name) if local_clause and r_name else 0
+                    dist = max(0, len(local_clause) - pos)
+                    if dist < best_dist:
+                        best_dist = dist
+                        best_r = r_ent
                 if best_r:
                     c_ent["entity_name"] = best_r["entity_name"]
                     c_ent["canonical_name"] = best_r["canonical_name"]
@@ -362,9 +441,14 @@ def resolve_and_enrich_report_entities(
                 if ename and root not in root_to_name:
                     root_to_name[root] = (ename, canon)
 
-    # Propagate across all entities in report
+    # Propagate across all entities in report (never leak private names onto public organs)
     for ent in all_raw:
         if ent["entity_type"] in ("CNPJ", "CNPJ_DIGITO_DIVERGENTE"):
+            if ent.get("entity_role") == "ORGAO_PUBLICO" or ent["normalized_value"] in public_organ_cnpjs:
+                ent["entity_role"] = "ORGAO_PUBLICO"
+                ent["entity_name"] = None
+                ent["canonical_name"] = None
+                continue
             if not ent.get("entity_name"):
                 norm = ent["normalized_value"]
                 root = ent.get("cnpj_root")
@@ -387,6 +471,13 @@ def resolve_and_enrich_report_entities(
             dedup_map[key] = ent
         else:
             existing = dedup_map[key]
+            if existing.get("entity_role") == "ORGAO_PUBLICO" or ent.get("entity_role") == "ORGAO_PUBLICO":
+                existing["entity_role"] = "ORGAO_PUBLICO"
+                existing["entity_name"] = None
+                existing["canonical_name"] = None
+                existing["infraction_category"] = "OUTRAS_IRREGULARIDADES"
+                existing["bracc_trail_group"] = "TRILHA_GERAL_IRREGULARIDADES"
+                continue
             # TABLE_CELL entity_name always overrides heuristic prose window entity_name
             if ent.get("source_origin") == "TABLE_CELL" and ent.get("entity_name"):
                 existing["entity_name"] = ent["entity_name"]
@@ -446,5 +537,48 @@ def resolve_and_enrich_report_entities(
             else:
                 kept.append(item)
         final_list.extend(kept)
+
+    # -----------------------------------------------------------------------
+    # Step 5: Intra-Report Deterministic Co-reference by Validated Name/Acronym
+    # -----------------------------------------------------------------------
+    cnpj_groups: Dict[str, List[Dict[str, Any]]] = {}
+    for item in final_list:
+        if item["entity_type"] in ("CNPJ", "CNPJ_DIGITO_DIVERGENTE"):
+            cnpj_groups.setdefault(item["normalized_value"], []).append(item)
+
+    for norm_cnpj, group in cnpj_groups.items():
+        roles = {g["entity_role"] for g in group}
+        if roles & {"ALVO_ACHADO", "ORGAO_PUBLICO", "FORNECEDOR_COTACAO_REFERENCIA", "EMITENTE_ATESTADO"}:
+            continue
+        ename = next((g.get("entity_name") for g in group if g.get("entity_name")), None)
+        aliases = build_alias_patterns(ename)
+        if not aliases:
+            continue
+        for page in parsed_pages:
+            sec_t = (page.get("section_type") or "").upper()
+            if page.get("is_toc_page") or sec_t == "SUMARIO":
+                continue
+            if sec_t not in ("RESULTADOS_EXAMES", "CONCLUSAO", "INTRODUCAO"):
+                continue
+            p_text = page.get("page_text") or ""
+            promoted = False
+            for pat in aliases:
+                for m in pat.finditer(p_text):
+                    win = re.sub(
+                        r"\s+", " ", p_text[max(0, m.start() - 180) : min(len(p_text), m.end() + 180)]
+                    ).strip()
+                    p_role, p_cat, p_trail, p_neg = classify_context_forensic(win, sec_t)
+                    if p_role == "ALVO_ACHADO" and not p_neg:
+                        target_item = group[0]
+                        target_item["entity_role"] = "ALVO_ACHADO"
+                        target_item["infraction_category"] = p_cat
+                        target_item["bracc_trail_group"] = p_trail
+                        target_item["context_snippet"] = win[:250]
+                        promoted = True
+                        break
+                if promoted:
+                    break
+            if promoted:
+                break
 
     return final_list

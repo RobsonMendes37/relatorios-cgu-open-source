@@ -97,6 +97,20 @@ def get_stats():
         for r in cursor.execute("SELECT DISTINCT prompt_version FROM entity_llm_judgments ORDER BY prompt_version DESC").fetchall()
     ]
 
+    v53_row = cursor.execute(
+        """
+        SELECT
+            COUNT(*) AS classified_entities,
+            SUM(CASE WHEN v53_role = 'ALVO_ACHADO' THEN 1 ELSE 0 END) AS confirmed_targets,
+            SUM(CASE WHEN v53_role = 'FORNECEDOR_COTACAO_REFERENCIA' THEN 1 ELSE 0 END) AS benign_quotes_filtered,
+            SUM(CASE WHEN v53_role = 'EMITENTE_ATESTADO' THEN 1 ELSE 0 END) AS cert_issuers_filtered,
+            SUM(CASE WHEN v53_role = 'ORGAO_PUBLICO' THEN 1 ELSE 0 END) AS public_organs_filtered,
+            SUM(v53_coref_promoted) AS coref_promoted,
+            SUM(v53_name_repaired) AS names_repaired
+        FROM entity_deterministic_v53
+        """
+    ).fetchone()
+
     conn.close()
     return {
         "total_reports": total_reports,
@@ -105,6 +119,15 @@ def get_stats():
         "total_tables": total_tables,
         "self_healed_reports": self_healed_count,
         "average_quality_score": round(avg_quality, 1),
+        "deterministic_v53": {
+            "classified_entities": int(v53_row["classified_entities"] or 0),
+            "confirmed_targets": int(v53_row["confirmed_targets"] or 0),
+            "benign_quotes_filtered": int(v53_row["benign_quotes_filtered"] or 0),
+            "cert_issuers_filtered": int(v53_row["cert_issuers_filtered"] or 0),
+            "public_organs_filtered": int(v53_row["public_organs_filtered"] or 0),
+            "coref_promoted": int(v53_row["coref_promoted"] or 0),
+            "names_repaired": int(v53_row["names_repaired"] or 0),
+        },
         "llm_enrichment": {
             "enriched_reports": llm_reports,
             "judged_entities": llm_entities,
@@ -474,7 +497,26 @@ def get_hybrid_company_dossier(cnpj: str, prompt_version: Optional[str] = None):
         """,
         pv_params,
     ).fetchall()
+
+    v53_rows = cursor.execute(
+        """
+        SELECT v.*, r.title, r.service_type, r.audited_unit, r.uf, r.published_date, r.published_year
+        FROM entity_deterministic_v53 v
+        JOIN reports r ON r.id = v.report_id
+        WHERE v.cnpj_root = ? OR v.cnpj = ?
+        ORDER BY r.published_year DESC, v.report_id DESC
+        """,
+        (root8, clean_digits),
+    ).fetchall()
     conn.close()
+
+    v53_items = []
+    for vr in v53_rows:
+        vd = dict(vr)
+        vd["v53_rule_trace"] = json.loads(vr["v53_rule_trace_json"] or "[]")
+        vd["v53_coref_promoted"] = bool(vr["v53_coref_promoted"])
+        vd["v53_name_repaired"] = bool(vr["v53_name_repaired"])
+        v53_items.append(vd)
 
     llm_items = []
     aligned_trails = set()
@@ -513,6 +555,7 @@ def get_hybrid_company_dossier(cnpj: str, prompt_version: Optional[str] = None):
             "bracc_aligned_trails": sorted(aligned_trails),
         },
         "llm_judgments": llm_items,
+        "deterministic_v53": v53_items,
         "deterministic_mentions": [dict(r) for r in det_rows],
     }
 

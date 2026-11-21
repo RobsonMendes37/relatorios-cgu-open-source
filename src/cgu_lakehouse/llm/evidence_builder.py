@@ -7,6 +7,13 @@ import sqlite3
 import unicodedata
 from typing import Any, Dict, List, Optional, Tuple
 
+from ..parsers.validators import (
+    build_alias_patterns as _shared_build_alias_patterns,
+    is_noisy_entity_name as _shared_is_noisy_entity_name,
+    is_public_organ_name as _shared_is_public_organ_name,
+    validate_name_for_cnpj_context as _shared_validate_name_for_cnpj_context,
+)
+
 _RE_FINDING_SIGNAL = re.compile(
     r"(?:constata[çc][aã]o|achado|irregularidade|sobrepre[çc]o|superfaturamento|direcionamento|"
     r"preju[ií]zo|dano\s+ao\s+er[áa]rio|fraude|conluio|recomenda[çc][aã]o|conclus[aã]o|dispensa\s+indevida|"
@@ -20,27 +27,6 @@ _RE_HEADING_LINE = re.compile(
     re.IGNORECASE | re.MULTILINE,
 )
 _RE_WS = re.compile(r"\s+")
-_RE_ACRONYM = re.compile(r"\(([A-Za-z][A-Za-z0-9]{2,11})\)")
-_RE_NOISY_PROCESS = re.compile(r"^\s*\d+\s*/")
-
-_PUBLIC_ORGAN_RE = re.compile(
-    r"\b(?:municipio\s+d[eao]|prefeitura\s+municipal|fundo\s+municipal|"
-    r"secretaria\s+(?:municipal|estadual|de\s+estado)|ministerio\s+d|instituto\s+federal|"
-    r"universidade\s+federal|governo\s+d[eo]\s+estado|estado\s+d[eo]\b|"
-    r"camara\s+municipal|tribunal\s+d|autarquia|policia\s+(?:federal|militar|civil)|"
-    r"defensoria|procuradoria|empresa\s+brasileira\s+de)\b",
-    re.IGNORECASE,
-)
-
-_STOP_TOKENS = {
-    "ltda", "eireli", "epp", "sa", "cia", "me", "ss", "slu", "empresa", "brasil", "brasileira",
-    "comercio", "servicos", "servico", "solucoes", "transportes", "locacoes", "industria",
-    "de", "do", "da", "dos", "das", "e", "em", "no", "na", "para", "com",
-}
-_GENERIC_HEAD_WORDS = {
-    "empresa", "associacao", "fundacao", "instituto", "confederacao", "cooperativa",
-    "comercio", "servicos", "centro", "sociedade", "conselho", "organizacao",
-}
 
 
 def format_cnpj(digits: str) -> str:
@@ -66,115 +52,21 @@ def _strip_accents_lower(text: str) -> str:
 
 
 def _is_public_organ_name(name: Optional[str]) -> bool:
-    if not name:
-        return False
-    norm = _RE_WS.sub(" ", _strip_accents_lower(name)).strip()
-    if norm in ("uniao", "municipio", "prefeitura"):
-        return True
-    return bool(_PUBLIC_ORGAN_RE.search(norm))
+    return _shared_is_public_organ_name(name)
 
 
 def _looks_noisy_entity_name(name: Optional[str]) -> bool:
-    if not name:
-        return True
-    clean = _RE_WS.sub(" ", name).strip()
-    if len(clean) < 3:
-        return True
-    if _RE_NOISY_PROCESS.match(clean):
-        return True
-    alpha_cnt = sum(1 for ch in clean if ch.isalpha())
-    return alpha_cnt < 3
+    return _shared_is_noisy_entity_name(name)
 
 
 def _validate_known_name_for_cnpj(known_name: Optional[str], before_contexts: List[str]) -> bool:
     """Checks that known_name genuinely precedes at least one occurrence of the CNPJ (prevents neighbor-leakage)."""
-    if not known_name or _looks_noisy_entity_name(known_name):
-        return False
-    if not before_contexts:
-        return False
-
-    norm_contexts = [_RE_WS.sub(" ", normalize_for_grounding(c)) for c in before_contexts if c]
-    m_acr = _RE_ACRONYM.search(known_name)
-    if m_acr:
-        acr = normalize_for_grounding(m_acr.group(1))
-        if acr and any(re.search(rf"\b{re.escape(acr)}\b", ctx) for ctx in norm_contexts):
-            return True
-
-    no_parens = _RE_ACRONYM.sub("", known_name)
-    raw_tokens = [t for t in normalize_for_grounding(no_parens).split() if len(t) >= 3]
-    distinctive = [t for t in raw_tokens if t not in _STOP_TOKENS]
-    tokens_to_check = distinctive or raw_tokens
-    if not tokens_to_check:
-        return False
-
-    needed = min(2, len(tokens_to_check))
-    for ctx in norm_contexts:
-        ctx_tokens = set(ctx.split())
-        matches = sum(1 for tok in tokens_to_check if tok in ctx_tokens)
-        if matches >= needed:
-            return True
-    return False
-
-
-def _accent_tolerant_regex(phrase: str) -> str:
-    char_map = {
-        "a": "[aáàâã]",
-        "e": "[eéêè]",
-        "i": "[iíìî]",
-        "o": "[oóôõò]",
-        "u": "[uúùûü]",
-        "c": "[cç]",
-    }
-    base = _strip_accents_lower(phrase)
-    parts: List[str] = []
-    in_ws = False
-    for ch in base:
-        if ch.isspace():
-            if not in_ws:
-                parts.append(r"\s+")
-                in_ws = True
-            continue
-        in_ws = False
-        if ch in char_map:
-            parts.append(char_map[ch])
-        else:
-            parts.append(re.escape(ch))
-    return "".join(parts)
+    return _shared_validate_name_for_cnpj_context(known_name, before_contexts)
 
 
 def _build_alias_patterns(validated_name: Optional[str]) -> List[re.Pattern[str]]:
     """Builds high-precision regexes for acronym/short name expansion on non-public entities."""
-    if not validated_name or _is_public_organ_name(validated_name) or _looks_noisy_entity_name(validated_name):
-        return []
-
-    patterns: List[re.Pattern[str]] = []
-    m_acr = _RE_ACRONYM.search(validated_name)
-    if m_acr:
-        acr = m_acr.group(1).strip()
-        flags = 0 if (acr.isupper() and len(acr) <= 6) else re.IGNORECASE
-        patterns.append(re.compile(rf"\b{re.escape(acr)}\b", flags))
-
-    clean = _RE_WS.sub(" ", _RE_ACRONYM.sub("", validated_name)).strip(" -,.;:/")
-    # Strip trailing Brazilian corporate suffixes
-    clean_no_corp = re.sub(
-        r"(?:\s*[-–,]?\s*\b(?:ltda|eireli|epp|me|s/?a|s\.a\.|cia|slu)\b\.?)+$",
-        "",
-        clean,
-        flags=re.IGNORECASE,
-    ).strip(" -,.;:/")
-
-    if len(clean_no_corp) >= 6:
-        patterns.append(re.compile(rf"\b{_accent_tolerant_regex(clean_no_corp)}\b", re.IGNORECASE))
-
-    words = [w for w in clean_no_corp.split() if w]
-    if len(words) >= 3:
-        first_norm = _strip_accents_lower(words[0])
-        if first_norm not in _GENERIC_HEAD_WORDS:
-            short_phrase = " ".join(words[:2])
-            if len(short_phrase) >= 8 and short_phrase.lower() != clean_no_corp.lower():
-                patterns.append(re.compile(rf"\b{_accent_tolerant_regex(short_phrase)}\b", re.IGNORECASE))
-
-    return patterns
+    return _shared_build_alias_patterns(validated_name)
 
 
 def verify_quote_grounding(quote: str, source_text: str) -> bool:

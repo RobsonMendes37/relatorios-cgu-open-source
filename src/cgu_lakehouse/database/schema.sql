@@ -294,3 +294,53 @@ FROM entity_llm_judgments j
 JOIN reports r ON r.id = j.report_id
 WHERE j.entity_role_llm IN ('ALVO_IRREGULARIDADE_CONFIRMADA', 'PARTICIPANTE_CONLUIO_COTACAO')
   AND j.cgu_status = 'CONFIRMADA';
+
+-- 11. Classificacao Deterministica v5.3 (Sem IA, imutavel ao lado de report_entities v5.2 para ablacao)
+CREATE TABLE IF NOT EXISTS entity_deterministic_v53 (
+    report_id INTEGER NOT NULL REFERENCES reports(id) ON DELETE CASCADE,
+    cnpj TEXT NOT NULL,
+    cnpj_root TEXT,
+    v52_entity_name TEXT,
+    v53_entity_name TEXT,
+    v52_role TEXT NOT NULL,
+    v53_role TEXT NOT NULL,
+    v53_infraction_category TEXT NOT NULL DEFAULT 'OUTRAS_IRREGULARIDADES',
+    v53_bracc_trail_group TEXT DEFAULT 'TRILHA_GERAL_IRREGULARIDADES',
+    v53_damage_brl REAL DEFAULT 0.0,
+    v53_evidence_page INTEGER,
+    v53_evidence_snippet TEXT,
+    v53_coref_promoted INTEGER DEFAULT 0,
+    v53_name_repaired INTEGER DEFAULT 0,
+    v53_rule_trace_json TEXT DEFAULT '[]',
+    classifier_version TEXT NOT NULL DEFAULT 'v5.3',
+    created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+    PRIMARY KEY (report_id, cnpj)
+);
+
+CREATE INDEX IF NOT EXISTS idx_det_v53_cnpj ON entity_deterministic_v53(cnpj);
+CREATE INDEX IF NOT EXISTS idx_det_v53_role ON entity_deterministic_v53(v53_role);
+
+CREATE VIEW IF NOT EXISTS v_deterministic_v53_targets AS
+SELECT
+    v.report_id,
+    v.cnpj,
+    v.cnpj_root,
+    v.v53_entity_name,
+    v.v52_role,
+    v.v53_role,
+    v.v53_infraction_category,
+    v.v53_bracc_trail_group,
+    v.v53_damage_brl,
+    v.v53_evidence_page,
+    v.v53_evidence_snippet,
+    v.v53_coref_promoted,
+    v.v53_name_repaired,
+    r.title,
+    r.service_type,
+    r.audited_unit,
+    r.uf,
+    r.published_date,
+    r.published_year
+FROM entity_deterministic_v53 v
+JOIN reports r ON r.id = v.report_id
+WHERE v.v53_role = 'ALVO_ACHADO';

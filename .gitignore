@@ -33,6 +33,7 @@ data/*.db-wal
 data/*.db-shm
 data/pdfs/*.pdf
 data/benchmark_tcc_*.json*
+data/eval_*.json
 
 # Secrets
 .env
