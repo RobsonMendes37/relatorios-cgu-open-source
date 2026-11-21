@@ -313,10 +313,31 @@ async def call_gateway(
     client: httpx.AsyncClient,
     gateway_url: str,
     payload: Dict[str, Any],
+    model_candidates: Optional[List[str]] = None,
 ) -> Dict[str, Any]:
-    resp = await client.post(f"{gateway_url.rstrip('/')}/v1/generate", json=payload)
-    resp.raise_for_status()
-    return resp.json()
+    if not model_candidates:
+        resp = await client.post(f"{gateway_url.rstrip('/')}/v1/generate", json=payload)
+        resp.raise_for_status()
+        return resp.json()
+
+    last_exc: Optional[Exception] = None
+    for mid in model_candidates:
+        pinned_payload = {
+            **payload,
+            "tier": "judge",
+            "model_id": mid,
+            "allow_fallback": False,
+        }
+        try:
+            resp = await client.post(f"{gateway_url.rstrip('/')}/v1/generate", json=pinned_payload)
+            resp.raise_for_status()
+            return resp.json()
+        except Exception as exc:
+            last_exc = exc
+            continue
+    if last_exc is not None:
+        raise last_exc
+    raise RuntimeError("No model candidates succeeded")
 
 
 async def run_stage_a_chunk(
@@ -324,6 +345,7 @@ async def run_stage_a_chunk(
     gateway_url: str,
     packs: List[Dict[str, Any]],
     job_tag: str,
+    triage_models: Optional[List[str]] = None,
 ) -> Tuple[Dict[str, EntityJudgmentItem], Dict[str, Any]]:
     blocks = []
     for idx, p in enumerate(packs, 1):
@@ -346,6 +368,7 @@ async def run_stage_a_chunk(
             "max_output_tokens": 4096,
             "job_tag": job_tag,
         },
+        model_candidates=triage_models,
     )
     raw = gw_res.get("parsed_json")
     if isinstance(raw, list):
@@ -368,6 +391,7 @@ async def run_stage_b_judge(
     triage_quote_verified: bool,
     job_tag: str,
     tier: str = "judge",
+    judge_models: Optional[List[str]] = None,
 ) -> Tuple[JudgeVerdict, Dict[str, Any]]:
     candidate_name = _pick_clean_entity_name(triage_item.entity_name, pack.get("entity_name")) or "N/D"
     prompt = (
@@ -395,6 +419,7 @@ async def run_stage_b_judge(
             "max_output_tokens": 2048,
             "job_tag": job_tag,
         },
+        model_candidates=judge_models,
     )
     verdict = JudgeVerdict.model_validate(gw_res.get("parsed_json") or {})
     verdict.cnpj = pack["cnpj"]
@@ -433,6 +458,10 @@ async def process_single_report(
 
     packs = [build_entity_evidence_pack(conn, report_id, cnpj) for cnpj in pending_cnpjs]
     pack_by_cnpj = {p["cnpj"]: p for p in packs}
+    raw_triage_models = getattr(args, "triage_models", None) or ""
+    raw_judge_models = getattr(args, "judge_models", None) or ""
+    triage_models = [m.strip() for m in raw_triage_models.split(",") if m.strip()] or None
+    judge_models = [m.strip() for m in raw_judge_models.split(",") if m.strip()] or None
 
     async def _do_digest() -> Optional[Tuple[Dict[str, Any], ReportDigestExtraction]]:
         if not digest:
@@ -455,6 +484,7 @@ async def process_single_report(
                     "max_output_tokens": 4096,
                     "job_tag": f"digest-{args.prompt_version}",
                 },
+                model_candidates=triage_models,
             )
             parsed = ReportDigestExtraction.model_validate(gw_res.get("parsed_json") or {})
             return gw_res, parsed
@@ -462,7 +492,11 @@ async def process_single_report(
     async def _do_triage_chunk(chunk: List[Dict[str, Any]]) -> Dict[str, Tuple[EntityJudgmentItem, str]]:
         async with sem:
             by_cnpj, gw_res = await run_stage_a_chunk(
-                client, args.gateway_url, chunk, job_tag=f"triage-{args.prompt_version}"
+                client,
+                args.gateway_url,
+                chunk,
+                job_tag=f"triage-{args.prompt_version}",
+                triage_models=triage_models,
             )
         results: Dict[str, Tuple[EntityJudgmentItem, str]] = {}
         triage_model = str(gw_res.get("model_id") or "")
@@ -475,7 +509,11 @@ async def process_single_report(
         for mp in missing:
             async with sem:
                 s_map, s_res = await run_stage_a_chunk(
-                    client, args.gateway_url, [mp], job_tag=f"triage-retry-{args.prompt_version}"
+                    client,
+                    args.gateway_url,
+                    [mp],
+                    job_tag=f"triage-retry-{args.prompt_version}",
+                    triage_models=triage_models,
                 )
             item = s_map.get(mp["cnpj"]) or EntityJudgmentItem(
                 cnpj=mp["cnpj"], entity_name=mp.get("entity_name"), papel=EntityRoleLLM.OUTRO.value, confianca=0.0
@@ -523,7 +561,14 @@ async def process_single_report(
             async def _run_j(p=pack, ti=t_item, g=qv):
                 async with sem:
                     return await run_stage_b_judge(
-                        client, args.gateway_url, p, ti, g, job_tag=f"judge-{args.prompt_version}", tier="judge"
+                        client,
+                        args.gateway_url,
+                        p,
+                        ti,
+                        g,
+                        job_tag=f"judge-{args.prompt_version}",
+                        tier="judge",
+                        judge_models=judge_models,
                     )
 
             judge_tasks[cnpj] = asyncio.create_task(_run_j())
@@ -542,6 +587,7 @@ async def process_single_report(
                 pack = pack_by_cnpj[cnpj]
                 t_item, _ = triage_by_cnpj[cnpj]
                 qv = triage_grounding[cnpj]
+                fb_models = list(reversed(judge_models)) if judge_models else None
                 try:
                     async with sem:
                         judge_results[cnpj] = await run_stage_b_judge(
@@ -551,7 +597,8 @@ async def process_single_report(
                             t_item,
                             qv,
                             job_tag=f"judge-fallback-{args.prompt_version}",
-                            tier="triage",
+                            tier="judge" if fb_models else "triage",
+                            judge_models=fb_models,
                         )
                 except Exception as fb_exc:
                     print(
@@ -750,6 +797,8 @@ def main() -> None:
     parser.add_argument("--concurrency", type=int, default=5, help="Concurrent gateway requests")
     parser.add_argument("--micro-batch-size", type=int, default=8, help="Entities per Stage A micro-batch")
     parser.add_argument("--prompt-version", default="v2.2", help="Prompt provenance tag")
+    parser.add_argument("--triage-models", default="", help="Comma-separated explicit models for Stage 0 + Stage A")
+    parser.add_argument("--judge-models", default="", help="Comma-separated explicit models for Stage B Judge")
     parser.add_argument("--skip-judge", action="store_true", help="Skip Stage B Adversarial Judge")
     parser.add_argument("--overwrite", action="store_true", help="Re-run even if prompt_version exists")
     parser.add_argument("--db-path", type=Path, default=DB_PATH, help="SQLite DB path")
