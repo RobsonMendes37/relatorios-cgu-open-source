@@ -43,6 +43,7 @@ def ensure_schema_migrations(conn: sqlite3.Connection) -> None:
             model_id TEXT,
             key_alias TEXT,
             has_confirmed_irregularity INTEGER DEFAULT 0,
+            report_severity TEXT DEFAULT 'NENHUMA',
             executive_summary_forensic TEXT,
             findings_json TEXT DEFAULT '[]',
             entities_json TEXT DEFAULT '[]',
@@ -55,6 +56,10 @@ def ensure_schema_migrations(conn: sqlite3.Connection) -> None:
         );
         """
     )
+    llm_rep_cols = {r[1] for r in cursor.execute("PRAGMA table_info(report_llm_extractions)").fetchall()}
+    if "report_severity" not in llm_rep_cols:
+        cursor.execute("ALTER TABLE report_llm_extractions ADD COLUMN report_severity TEXT DEFAULT 'NENHUMA';")
+
     cursor.execute(
         """
         CREATE TABLE IF NOT EXISTS entity_llm_judgments (
@@ -87,6 +92,7 @@ def ensure_schema_migrations(conn: sqlite3.Connection) -> None:
     cursor.execute(
         "CREATE INDEX IF NOT EXISTS idx_llm_judg_role ON entity_llm_judgments(entity_role_llm, cgu_status);"
     )
+    cursor.execute("DROP VIEW IF EXISTS v_llm_confirmed_targets;")
     cursor.execute(
         """
         CREATE VIEW IF NOT EXISTS v_llm_confirmed_targets AS
@@ -113,7 +119,7 @@ def ensure_schema_migrations(conn: sqlite3.Connection) -> None:
             r.published_year
         FROM entity_llm_judgments j
         JOIN reports r ON r.id = j.report_id
-        WHERE j.entity_role_llm = 'ALVO_IRREGULARIDADE_CONFIRMADA'
+        WHERE j.entity_role_llm IN ('ALVO_IRREGULARIDADE_CONFIRMADA', 'PARTICIPANTE_CONLUIO_COTACAO')
           AND j.cgu_status = 'CONFIRMADA';
         """
     )

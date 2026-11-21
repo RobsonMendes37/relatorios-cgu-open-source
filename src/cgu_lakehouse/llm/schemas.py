@@ -11,11 +11,18 @@ from pydantic import BaseModel, Field, field_validator
 class EntityRoleLLM(str, Enum):
     ALVO_IRREGULARIDADE_CONFIRMADA = "ALVO_IRREGULARIDADE_CONFIRMADA"
     INDICIO_EM_APURACAO = "INDICIO_EM_APURACAO"
+    PARTICIPANTE_CONLUIO_COTACAO = "PARTICIPANTE_CONLUIO_COTACAO"
     BENEFICIARIO_CONTRATADO_REGULAR = "BENEFICIARIO_CONTRATADO_REGULAR"
     FORNECEDOR_COTACAO_REFERENCIA = "FORNECEDOR_COTACAO_REFERENCIA"
     ORGAO_PUBLICO = "ORGAO_PUBLICO"
     DEFESA_ACOLHIDA = "DEFESA_ACOLHIDA"
     OUTRO = "OUTRO"
+
+
+class ReportSeverity(str, Enum):
+    NENHUMA = "NENHUMA"
+    FALHA_FORMAL_GESTOR = "FALHA_FORMAL_GESTOR"
+    IRREGULARIDADE_GRAVE_COM_EMPRESA = "IRREGULARIDADE_GRAVE_COM_EMPRESA"
 
 
 class CGUStatus(str, Enum):
@@ -117,6 +124,7 @@ TYPOLOGY_TO_BRACC_TRAILS: Dict[str, List[str]] = {
 }
 
 _ROLE_VALUES = [e.value for e in EntityRoleLLM]
+_SEVERITY_VALUES = [e.value for e in ReportSeverity]
 _STATUS_VALUES = [e.value for e in CGUStatus]
 _TYPOLOGY_VALUES = [e.value for e in TypologyCode]
 
@@ -125,6 +133,9 @@ def coerce_role(val: Any) -> str:
     s = str(val or "").strip().upper()
     if s in _ROLE_VALUES:
         return s
+    # Must precede COTAC check so simulated/collusive quote actors are never collapsed to benign references
+    if "CONLUIO" in s or "SIMULAD" in s or "FICTIC" in s or "FRAUDE_COT" in s:
+        return EntityRoleLLM.PARTICIPANTE_CONLUIO_COTACAO.value
     if "ALVO" in s or "IRREGULARIDADE" in s:
         return EntityRoleLLM.ALVO_IRREGULARIDADE_CONFIRMADA.value
     if "INDICIO" in s or "APURAC" in s:
@@ -138,6 +149,17 @@ def coerce_role(val: Any) -> str:
     if "REGULAR" in s or "CONTRATAD" in s or "BENEFICIARIO" in s:
         return EntityRoleLLM.BENEFICIARIO_CONTRATADO_REGULAR.value
     return EntityRoleLLM.OUTRO.value
+
+
+def coerce_severity(val: Any) -> str:
+    s = str(val or "").strip().upper()
+    if s in _SEVERITY_VALUES:
+        return s
+    if "GRAVE" in s or "EMPRESA" in s or "DANO" in s or "FRAUDE" in s:
+        return ReportSeverity.IRREGULARIDADE_GRAVE_COM_EMPRESA.value
+    if "FORMAL" in s or "GESTOR" in s:
+        return ReportSeverity.FALHA_FORMAL_GESTOR.value
+    return ReportSeverity.NENHUMA.value
 
 
 def coerce_status(val: Any) -> str:
@@ -206,11 +228,17 @@ class ReportEntityMention(BaseModel):
 
 class ReportDigestExtraction(BaseModel):
     tem_irregularidade_confirmada: bool = False
+    gravidade_relatorio: str = ReportSeverity.NENHUMA.value
     orgao_auditado_tipo: str = ""
     resumo_forense: str = ""
     achados: List[FindingItem] = Field(default_factory=list)
     entidades_citadas: List[ReportEntityMention] = Field(default_factory=list)
     recomendacoes_chave: List[str] = Field(default_factory=list)
+
+    @field_validator("gravidade_relatorio", mode="before")
+    @classmethod
+    def _norm_sev(cls, v: Any) -> str:
+        return coerce_severity(v)
 
 
 class EntityJudgmentItem(BaseModel):
@@ -261,6 +289,7 @@ class EntityBatchResponse(BaseModel):
 
 class JudgeVerdict(BaseModel):
     cnpj: str
+    entity_name: Optional[str] = None
     mantem_alvo: bool = False
     papel_final: str = EntityRoleLLM.OUTRO.value
     tipologias_finais: List[str] = Field(default_factory=list)
@@ -307,6 +336,7 @@ GEMINI_REPORT_DIGEST_SCHEMA: Dict[str, Any] = {
     "type": "OBJECT",
     "properties": {
         "tem_irregularidade_confirmada": {"type": "BOOLEAN"},
+        "gravidade_relatorio": {"type": "STRING", "enum": _SEVERITY_VALUES},
         "orgao_auditado_tipo": {"type": "STRING"},
         "resumo_forense": {"type": "STRING"},
         "achados": {
@@ -342,6 +372,7 @@ GEMINI_REPORT_DIGEST_SCHEMA: Dict[str, Any] = {
     },
     "required": [
         "tem_irregularidade_confirmada",
+        "gravidade_relatorio",
         "orgao_auditado_tipo",
         "resumo_forense",
         "achados",
@@ -359,7 +390,7 @@ GEMINI_ENTITY_BATCH_SCHEMA: Dict[str, Any] = {
                 "type": "OBJECT",
                 "properties": {
                     "cnpj": {"type": "STRING"},
-                    "entity_name": {"type": "STRING", "nullable": True},
+                    "entity_name": {"type": "STRING"},
                     "papel": {"type": "STRING", "enum": _ROLE_VALUES},
                     "tipologias": {"type": "ARRAY", "items": {"type": "STRING", "enum": _TYPOLOGY_VALUES}},
                     "status_cgu": {"type": "STRING", "enum": _STATUS_VALUES},
@@ -367,7 +398,16 @@ GEMINI_ENTITY_BATCH_SCHEMA: Dict[str, Any] = {
                     "evidencia_literal": {"type": "STRING"},
                     "confianca": {"type": "NUMBER"},
                 },
-                "required": ["cnpj", "papel", "tipologias", "status_cgu", "dano_brl", "evidencia_literal", "confianca"],
+                "required": [
+                    "cnpj",
+                    "entity_name",
+                    "papel",
+                    "tipologias",
+                    "status_cgu",
+                    "dano_brl",
+                    "evidencia_literal",
+                    "confianca",
+                ],
             },
         }
     },
@@ -378,6 +418,7 @@ GEMINI_JUDGE_SCHEMA: Dict[str, Any] = {
     "type": "OBJECT",
     "properties": {
         "cnpj": {"type": "STRING"},
+        "entity_name": {"type": "STRING"},
         "mantem_alvo": {"type": "BOOLEAN"},
         "papel_final": {"type": "STRING", "enum": _ROLE_VALUES},
         "tipologias_finais": {"type": "ARRAY", "items": {"type": "STRING", "enum": _TYPOLOGY_VALUES}},
@@ -389,6 +430,7 @@ GEMINI_JUDGE_SCHEMA: Dict[str, Any] = {
     },
     "required": [
         "cnpj",
+        "entity_name",
         "mantem_alvo",
         "papel_final",
         "tipologias_finais",

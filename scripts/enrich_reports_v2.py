@@ -2,11 +2,11 @@
 V2 Parallel LLM Enrichment Pipeline for CGU Audit Lakehouse.
 
 Architecture:
-1. Reads compact Report Digests & Entity Evidence Packs from SQLite (never mutating raw tables).
+1. Reads compact Report Digests & signal-ranked Entity Evidence Packs from SQLite (never mutating raw tables).
 2. Calls llm-key-gateway asynchronously in parallel:
-   - Stage 0 (Report Digest): full forensic summary, findings, damages, entities, recommendations -> report_llm_extractions.
-   - Stage A (Micro-Batch Triage): classifies every CNPJ with evidence pack + literal quote grounding -> entity_llm_judgments.
-   - Stage B (Adversarial Judge): challenges every ALVO_IRREGULARIDADE_CONFIRMADA / low-confidence / unverified quote on stronger models.
+   - Stage 0 (Report Digest): full forensic summary, report_severity, findings, damages, entities, recommendations -> report_llm_extractions.
+   - Stage A (Micro-Batch Triage): classifies every CNPJ with evidence pack, clean entity_name & literal quote grounding -> entity_llm_judgments.
+   - Stage B (Adversarial Judge): challenges every ALVO_IRREGULARIDADE_CONFIRMADA / PARTICIPANTE_CONLUIO_COTACAO / low-confidence / unverified quote on stronger models.
 3. Preserves all legacy regex scripts & tables intact alongside immutable v2 LLM provenance.
 """
 
@@ -15,6 +15,7 @@ from __future__ import annotations
 import argparse
 import asyncio
 import json
+import re
 import sqlite3
 import sys
 from pathlib import Path
@@ -59,40 +60,74 @@ PILOT_REPORT_IDS = [
     2017780,
 ]
 
+_RE_NOISY_PROCESS = re.compile(r"^\s*\d+\s*/")
+_INVALID_ENTITY_NAMES = {
+    "",
+    "N/D",
+    "ND",
+    "NA",
+    "N/A",
+    "-",
+    "DESCONHECIDO",
+    "NAO INFORMADO",
+    "NÃO INFORMADO",
+    "NONE",
+    "NULL",
+}
+
 DIGEST_SYSTEM_PROMPT = (
     "Você é um Auditor-Chefe Forense da Controladoria-Geral da União (CGU). "
     "Analise o dossiê do relatório oficial da CGU e extraia ESTRUTURADAMENTE: "
-    "1) se há irregularidade confirmada; 2) tipo de órgão auditado; 3) resumo forense objetivo; "
+    "1) se há irregularidade confirmada e a gravidade_relatorio EXATA entre: "
+    "'NENHUMA' (sem achado), 'FALHA_FORMAL_GESTOR' (apenas falha administrativa/formal de controle interno ou fiscalização do gestor público, sem fraude nem dano/sobrepreço de empresa privada) ou "
+    "'IRREGULARIDADE_GRAVE_COM_EMPRESA' (fraude, sobrepreço, superfaturamento, direcionamento, conluio, pagamento sem lastro ou desvio envolvendo empresa/entidade privada ou OS); "
+    "2) tipo de órgão auditado; 3) resumo forense objetivo; "
     "4) lista de achados/constatações com tipologia canônica, valor de dano em BRL (número), "
-    "modalidade/contrato/processo, CNPJs envolvidos e CITAÇÃO LITERAL copiada exatamente do trecho; "
+    "modalidade/contrato/processo, cnpjs_envolvidos e CITAÇÃO LITERAL copiada exatamente do trecho. "
+    "REGRA ESTRITA para achados[].cnpjs_envolvidos: inclua APENAS CNPJs de responsáveis, beneficiários irregulares ou participantes de conluio no achado; NUNCA inclua em cnpjs_envolvidos empresas citadas apenas como cotação legítima/referência de mercado ou órgãos públicos auditados; "
     "5) entidades privadas e públicas citadas com seu papel real; 6) recomendações-chave. "
     "Nunca invente CNPJs ou trechos não presentes no texto."
 )
 
 TRIAGE_SYSTEM_PROMPT = (
     "Você é um Especialista em Auditoria Pública Brasileira e Detecção de Fraudes (CGU / TCU). "
-    "Para CADA bloco [ENTIDADE i] (com CNPJ e Evidence Pack), classifique o papel REAL daquela empresa no texto:\n"
-    "- ALVO_IRREGULARIDADE_CONFIRMADA (status_cgu=CONFIRMADA): empresa privada acusada, favorecida ou contratada com irregularidade/dano/infração confirmada pela CGU.\n"
+    "Para CADA bloco [ENTIDADE i] (com CNPJ e Evidence Pack), extraia em 'entity_name' a razão social/nome exato associado EXCLUSIVAMENTE àquele CNPJ no texto (nunca copie o nome de outra empresa/órgão vizinho nem número de processo/pregão) e classifique o papel REAL daquela empresa:\n"
+    "- ALVO_IRREGULARIDADE_CONFIRMADA (status_cgu=CONFIRMADA): empresa/entidade privada acusada, favorecida ou contratada com irregularidade/dano/infração confirmada pela CGU.\n"
+    "- PARTICIPANTE_CONLUIO_COTACAO (status_cgu=CONFIRMADA): empresa que enviou cotação/proposta simulada ou fraudulenta, possui sócios/endereço/IP em comum com concorrentes, CNPJ baixado/inapto/de fachada, ou participou de montagem/conluio em pesquisa de preços ou dispensa.\n"
     "- INDICIO_EM_APURACAO (status_cgu=INCONCLUSIVA): irregularidade ainda em apuração, contraditório ou recomendação preventiva sem imputação definitiva.\n"
-    "- FORNECEDOR_COTACAO_REFERENCIA: empresa citada apenas em pesquisa de preços, cotação, comparação de ata/pregão referencial ou parâmetro de mercado (NÃO é alvo de irregularidade!).\n"
-    "- BENEFICIARIO_CONTRATADO_REGULAR: contratada/participante regular sem irregularidade imputada a ela.\n"
-    "- ORGAO_PUBLICO: órgão público, prefeitura, ministério, universidade/instituto federal ou entidade estatal.\n"
+    "- FORNECEDOR_COTACAO_REFERENCIA (status_cgu=AFASTADA): empresa citada APENAS em pesquisa de preços legítima, orçamento referencial idôneo ou ata/pregão paradigma de mercado sem indício de conluio.\n"
+    "- BENEFICIARIO_CONTRATADO_REGULAR: contratada/participante regular sem irregularidade imputada a ela (ou falha exclusivamente formal do gestor público sem culpa/benefício irregular da empresa).\n"
+    "- ORGAO_PUBLICO: órgão público, prefeitura, fundo municipal, ministério, universidade/instituto federal ou entidade estatal.\n"
     "- DEFESA_ACOLHIDA (status_cgu=AFASTADA): responsabilidade formalmente afastada ou justificativa acolhida pela CGU.\n"
     "- OUTRO: menção incidental.\n"
-    "OBRIGATÓRIO: devolva exatamente 1 julgamento por CNPJ informado, e preencha evidencia_literal com uma frase CONTÍNUA copiada literalmente do Evidence Pack correspondente (15 a 220 caracteres)."
+    "OBRIGATÓRIO: devolva exatamente 1 julgamento por CNPJ informado, preencha 'entity_name' com o nome limpo extraído do texto, e preencha evidencia_literal com uma frase CONTÍNUA copiada literalmente do Evidence Pack correspondente (15 a 220 caracteres)."
 )
 
 JUDGE_SYSTEM_PROMPT = (
-    "Você é o JUIZ ADVERSARIAL SÊNIOR da Auditoria CGU. Sua missão é evitar falsos positivos na rotulagem de empresas. "
-    "Examine com ceticismo o rótulo sugerido na Triagem e tente REFUTAR se houve erro de atribuição:\n"
-    "1) A empresa citada é apenas referência de cotação / pesquisa de preços / ata usada para comparar preços?\n"
-    "2) Trata-se de órgão público, autarquia, universidade/IF, UASG ou unidade gestora?\n"
-    "3) O achado trata apenas de falha interna do gestor público sem participação ou benefício irregular dessa empresa?\n"
+    "Você é o JUIZ ADVERSARIAL SÊNIOR da Auditoria CGU. Sua missão é evitar falsos positivos E falsos negativos na rotulagem de empresas. "
+    "Examine com ceticismo o rótulo sugerido na Triagem e confira no Evidence Pack:\n"
+    "1) Cotação legítima vs. Conluio: se a empresa foi apenas referência idônea de preço/ata sem vínculo suspeito, rebaixe para FORNECEDOR_COTACAO_REFERENCIA (mantem_alvo=false); se houver evidência de proposta fictícia, simulação, sócios em comum ou CNPJ inapto/baixado, confirme PARTICIPANTE_CONLUIO_COTACAO (mantem_alvo=true, status_cgu_final=CONFIRMADA).\n"
+    "2) Trata-se de órgão público, autarquia, universidade/IF, UASG, fundo municipal ou unidade gestora? Se sim -> ORGAO_PUBLICO (mantem_alvo=false).\n"
+    "3) O achado trata apenas de falha interna/formal do gestor público sem participação ou benefício irregular dessa empresa? Se sim -> BENEFICIARIO_CONTRATADO_REGULAR ou OUTRO (mantem_alvo=false).\n"
     "4) A irregularidade citada pertence a OUTRA empresa mencionada no mesmo parágrafo/tabela?\n"
     "5) A defesa foi acolhida ou o prejuízo foi elidido?\n"
-    "Se o papel ALVO_IRREGULARIDADE_CONFIRMADA resistir à auditoria, mantenha mantem_alvo=true e forneça a melhor evidencia_literal contínua do texto; "
+    "Confirme ou corrija 'entity_name' para a razão social exata daquele CNPJ no texto (nunca número de processo ou nome de empresa vizinha). "
+    "Se o papel ALVO_IRREGULARIDADE_CONFIRMADA ou PARTICIPANTE_CONLUIO_COTACAO resistir à auditoria, mantenha mantem_alvo=true e forneça a melhor evidencia_literal contínua do texto; "
     "caso contrário, corrija mantem_alvo=false e ajuste papel_final/status_cgu_final com justificativa objetiva."
 )
+
+
+def _pick_clean_entity_name(*candidates: Optional[str]) -> Optional[str]:
+    for cand in candidates:
+        clean = re.sub(r"\s+", " ", (cand or "")).strip(" -:;.,")
+        if not clean or clean.upper() in _INVALID_ENTITY_NAMES:
+            continue
+        if _RE_NOISY_PROCESS.match(clean):
+            continue
+        if sum(1 for ch in clean if ch.isalpha()) < 3:
+            continue
+        return clean
+    return None
 
 
 def select_target_report_ids(
@@ -180,13 +215,14 @@ def persist_digest_result(
         """
         INSERT INTO report_llm_extractions (
             report_id, prompt_version, model_id, key_alias, has_confirmed_irregularity,
-            executive_summary_forensic, findings_json, entities_json,
+            report_severity, executive_summary_forensic, findings_json, entities_json,
             recommendations_json, raw_json, latency_ms, status
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'OK')
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'OK')
         ON CONFLICT(report_id, prompt_version) DO UPDATE SET
             model_id = excluded.model_id,
             key_alias = excluded.key_alias,
             has_confirmed_irregularity = excluded.has_confirmed_irregularity,
+            report_severity = excluded.report_severity,
             executive_summary_forensic = excluded.executive_summary_forensic,
             findings_json = excluded.findings_json,
             entities_json = excluded.entities_json,
@@ -202,6 +238,7 @@ def persist_digest_result(
             gateway_res.get("model_id"),
             gateway_res.get("key_alias"),
             1 if parsed.tem_irregularidade_confirmada else 0,
+            parsed.gravidade_relatorio,
             parsed.resumo_forense,
             json.dumps([f.model_dump() for f in parsed.achados], ensure_ascii=False),
             json.dumps([e.model_dump() for e in parsed.entidades_citadas], ensure_ascii=False),
@@ -330,11 +367,13 @@ async def run_stage_b_judge(
     triage_item: EntityJudgmentItem,
     triage_quote_verified: bool,
     job_tag: str,
+    tier: str = "judge",
 ) -> Tuple[JudgeVerdict, Dict[str, Any]]:
+    candidate_name = _pick_clean_entity_name(triage_item.entity_name, pack.get("entity_name")) or "N/D"
     prompt = (
         f"PROPOSTA DA TRIAGEM INICIAL:\n"
         f"- CNPJ: {pack['cnpj']} ({pack['formatted_cnpj']})\n"
-        f"- Nome extraído: {pack.get('entity_name') or triage_item.entity_name or 'N/D'}\n"
+        f"- Nome sugerido: {candidate_name}\n"
         f"- Papel sugerido: {triage_item.papel}\n"
         f"- Status CGU sugerido: {triage_item.status_cgu}\n"
         f"- Tipologias: {triage_item.tipologias}\n"
@@ -349,7 +388,7 @@ async def run_stage_b_judge(
         {
             "prompt": prompt,
             "system_instruction": JUDGE_SYSTEM_PROMPT,
-            "tier": "judge",
+            "tier": tier,
             "response_schema": GEMINI_JUDGE_SCHEMA,
             "expect_json": True,
             "temperature": 0.05,
@@ -458,9 +497,13 @@ async def process_single_report(
     for d in triage_outputs:
         triage_by_cnpj.update(d)
 
-    # Stage B Adversarial Judge on targets, low-confidence, or unverified quotes
+    # Stage B Adversarial Judge on targets, collusive quotes, low-confidence, or unverified quotes
     judge_tasks = {}
     triage_grounding: Dict[str, bool] = {}
+    target_roles = {
+        EntityRoleLLM.ALVO_IRREGULARIDADE_CONFIRMADA.value,
+        EntityRoleLLM.PARTICIPANTE_CONLUIO_COTACAO.value,
+    }
     for cnpj, (t_item, _) in triage_by_cnpj.items():
         pack = pack_by_cnpj[cnpj]
         qv = verify_quote_grounding(t_item.evidencia_literal, pack["source_text"])
@@ -468,7 +511,7 @@ async def process_single_report(
         needs_judge = (
             not args.skip_judge
             and (
-                t_item.papel == EntityRoleLLM.ALVO_IRREGULARIDADE_CONFIRMADA.value
+                t_item.papel in target_roles
                 or t_item.confianca < 0.80
                 or not qv
             )
@@ -477,7 +520,7 @@ async def process_single_report(
             async def _run_j(p=pack, ti=t_item, g=qv):
                 async with sem:
                     return await run_stage_b_judge(
-                        client, args.gateway_url, p, ti, g, job_tag=f"judge-{args.prompt_version}"
+                        client, args.gateway_url, p, ti, g, job_tag=f"judge-{args.prompt_version}", tier="judge"
                     )
 
             judge_tasks[cnpj] = asyncio.create_task(_run_j())
@@ -488,6 +531,30 @@ async def process_single_report(
         for cnpj, res in zip(judge_tasks.keys(), gathered):
             if not isinstance(res, Exception):
                 judge_results[cnpj] = res
+            else:
+                print(
+                    f"  [WARN] Stage B Judge fallback triggered for #{report_id} CNPJ={cnpj}: {type(res).__name__}: {res}",
+                    flush=True,
+                )
+                pack = pack_by_cnpj[cnpj]
+                t_item, _ = triage_by_cnpj[cnpj]
+                qv = triage_grounding[cnpj]
+                try:
+                    async with sem:
+                        judge_results[cnpj] = await run_stage_b_judge(
+                            client,
+                            args.gateway_url,
+                            pack,
+                            t_item,
+                            qv,
+                            job_tag=f"judge-fallback-{args.prompt_version}",
+                            tier="triage",
+                        )
+                except Exception as fb_exc:
+                    print(
+                        f"  [WARN] Stage B Judge fallback failed for #{report_id} CNPJ={cnpj}: {type(fb_exc).__name__}: {fb_exc}",
+                        flush=True,
+                    )
 
     # Persist atomically on coordinator SQLite connection
     if digest_out is not None:
@@ -514,6 +581,7 @@ async def process_single_report(
             quote_final = verdict.evidencia_literal or t_item.evidencia_literal
             qv_final = verify_quote_grounding(quote_final, pack["source_text"])
             conf_final = verdict.confianca_final
+            clean_name = _pick_clean_entity_name(verdict.entity_name, t_item.entity_name, pack.get("entity_name"))
             overrode = role_final != t_item.papel or status_final != t_item.status_cgu
             if overrode:
                 overrides += 1
@@ -522,7 +590,7 @@ async def process_single_report(
                     "report_id": report_id,
                     "cnpj": cnpj,
                     "prompt_version": args.prompt_version,
-                    "entity_name": pack.get("entity_name") or t_item.entity_name,
+                    "entity_name": clean_name,
                     "triage_model_id": triage_model,
                     "judge_model_id": j_gw.get("model_id"),
                     "entity_role_llm": role_final,
@@ -540,12 +608,13 @@ async def process_single_report(
                 }
             )
         else:
+            clean_name = _pick_clean_entity_name(t_item.entity_name, pack.get("entity_name"))
             final_rows.append(
                 {
                     "report_id": report_id,
                     "cnpj": cnpj,
                     "prompt_version": args.prompt_version,
-                    "entity_name": pack.get("entity_name") or t_item.entity_name,
+                    "entity_name": clean_name,
                     "triage_model_id": triage_model,
                     "judge_model_id": None,
                     "entity_role_llm": t_item.papel,
@@ -567,7 +636,7 @@ async def process_single_report(
     confirmed_cnt = sum(
         1
         for r in final_rows
-        if r["entity_role_llm"] == EntityRoleLLM.ALVO_IRREGULARIDADE_CONFIRMADA.value
+        if r["entity_role_llm"] in target_roles
         and r["cgu_status"] == "CONFIRMADA"
     )
     qv_cnt = sum(1 for r in final_rows if r["quote_verified"])
@@ -607,7 +676,7 @@ async def run_pipeline(args: argparse.Namespace) -> None:
             return
 
         sem = asyncio.Semaphore(max(1, args.concurrency))
-        async with httpx.AsyncClient(timeout=120.0) as client:
+        async with httpx.AsyncClient(timeout=180.0) as client:
             tasks = [
                 asyncio.create_task(process_single_report(rid, conn, client, sem, args))
                 for rid in report_ids
@@ -630,9 +699,9 @@ def main() -> None:
     parser.add_argument("--report-ids", default=None, help="Comma-separated list of explicit report IDs")
     parser.add_argument("--wave", choices=["pilot", "1", "2", "all"], default="pilot", help="Target wave")
     parser.add_argument("--limit", type=int, default=0, help="Max reports (0 = all in selection)")
-    parser.add_argument("--concurrency", type=int, default=8, help="Concurrent gateway requests")
+    parser.add_argument("--concurrency", type=int, default=10, help="Concurrent gateway requests")
     parser.add_argument("--micro-batch-size", type=int, default=8, help="Entities per Stage A micro-batch")
-    parser.add_argument("--prompt-version", default="v2.0", help="Prompt provenance tag")
+    parser.add_argument("--prompt-version", default="v2.1", help="Prompt provenance tag")
     parser.add_argument("--skip-judge", action="store_true", help="Skip Stage B Adversarial Judge")
     parser.add_argument("--overwrite", action="store_true", help="Re-run even if prompt_version exists")
     parser.add_argument("--db-path", type=Path, default=DB_PATH, help="SQLite DB path")

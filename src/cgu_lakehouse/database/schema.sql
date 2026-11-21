@@ -230,6 +230,7 @@ CREATE TABLE IF NOT EXISTS report_llm_extractions (
     model_id TEXT,
     key_alias TEXT,
     has_confirmed_irregularity INTEGER DEFAULT 0,
+    report_severity TEXT DEFAULT 'NENHUMA',
     executive_summary_forensic TEXT,
     findings_json TEXT DEFAULT '[]',
     entities_json TEXT DEFAULT '[]',
@@ -291,5 +292,5 @@ SELECT
     r.published_year
 FROM entity_llm_judgments j
 JOIN reports r ON r.id = j.report_id
-WHERE j.entity_role_llm = 'ALVO_IRREGULARIDADE_CONFIRMADA'
+WHERE j.entity_role_llm IN ('ALVO_IRREGULARIDADE_CONFIRMADA', 'PARTICIPANTE_CONLUIO_COTACAO')
   AND j.cgu_status = 'CONFIRMADA';
