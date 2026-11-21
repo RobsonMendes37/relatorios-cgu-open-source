@@ -696,15 +696,43 @@ async def run_pipeline(args: argparse.Namespace) -> None:
             return
 
         sem = asyncio.Semaphore(max(1, args.concurrency))
+        report_sem = asyncio.Semaphore(max(2, args.concurrency))
+
+        async def _bounded_report(rid: int) -> Dict[str, Any]:
+            async with report_sem:
+                return await process_single_report(rid, conn, client, sem, args)
+
         async with httpx.AsyncClient(timeout=180.0) as client:
-            tasks = [
-                asyncio.create_task(process_single_report(rid, conn, client, sem, args))
-                for rid in report_ids
-            ]
+            tasks = [asyncio.create_task(_bounded_report(rid)) for rid in report_ids]
+            done_cnt = 0
+            consecutive_errors = 0
             for fut in asyncio.as_completed(tasks):
-                res = await fut
+                try:
+                    res = await fut
+                except asyncio.CancelledError:
+                    break
+                except Exception as exc:
+                    consecutive_errors += 1
+                    print(
+                        f"  [ERR] Falha ao processar relatorio (consecutivos={consecutive_errors}): {type(exc).__name__}: {exc}",
+                        flush=True,
+                    )
+                    if consecutive_errors >= 10:
+                        print(
+                            f"=== [PAUSA] Cota diaria/limite atingido apos {done_cnt} relatorios concluidos. "
+                            f"Re-execute o comando para retomar do checkpoint SQLite. ===",
+                            flush=True,
+                        )
+                        for t in tasks:
+                            if not t.done():
+                                t.cancel()
+                        break
+                    continue
+
+                consecutive_errors = 0
+                done_cnt += 1
                 print(
-                    f"  [OK] #{res['report_id']}: digest={res['digest_ok']} | ents={res['entities_judged']} | "
+                    f"  [OK {done_cnt}/{len(report_ids)}] #{res['report_id']}: digest={res['digest_ok']} | ents={res['entities_judged']} | "
                     f"confirmados={res['confirmed_targets']} | juiz={res['judge_reviewed']} (overrides={res['judge_overrides']}) | "
                     f"quotes_ok={res['quotes_verified']}/{res['entities_judged']}",
                     flush=True,

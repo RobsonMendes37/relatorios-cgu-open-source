@@ -105,6 +105,39 @@ def test_client(tmp_path: Path, monkeypatch):
         """
     )
 
+    cursor.execute(
+        """
+        INSERT INTO report_llm_extractions (
+            report_id, prompt_version, model_id, key_alias, has_confirmed_irregularity,
+            report_severity, executive_summary_forensic, findings_json, entities_json,
+            recommendations_json, latency_ms, status
+        ) VALUES (
+            9001, 'v2.2', 'gemini-3.5-flash-lite', 'key_01', 1,
+            'IRREGULARIDADE_GRAVE_COM_EMPRESA', 'Superfaturamento confirmado na BR-101.',
+            '[{"titulo": "Superfaturamento", "tipologia": "SUPERFATURAMENTO_SOBREPRECO", "valor_dano_brl": 250000.0}]',
+            '[{"nome": "CONSTRUTORA ALFA LTDA", "cnpj": "00000000000191", "papel": "ALVO_IRREGULARIDADE_CONFIRMADA"}]',
+            '["Instaurar TCE"]', 1200, 'OK'
+        )
+        """
+    )
+    cursor.execute(
+        """
+        INSERT INTO entity_llm_judgments (
+            report_id, cnpj, prompt_version, entity_name, triage_model_id, judge_model_id,
+            entity_role_llm, typologies_json, cgu_status, damage_brl, literal_quote,
+            quote_verified, confidence, judge_reviewed, judge_overrode, judge_rationale,
+            bracc_aligned_trails_json
+        ) VALUES (
+            9001, '00000000000191', 'v2.2', 'CONSTRUTORA ALFA LTDA',
+            'gemini-3.5-flash-lite', 'gemini-3.1-flash-lite',
+            'ALVO_IRREGULARIDADE_CONFIRMADA', '["SUPERFATURAMENTO_SOBREPRECO"]',
+            'CONFIRMADA', 250000.0, 'Superfaturamento no contrato de terraplanagem.',
+            1, 0.96, 1, 0, 'Imputação confirmada com dano quantificado.',
+            '["SOBREPRECO", "outliers_preco_compras"]'
+        )
+        """
+    )
+
     conn.commit()
     conn.close()
 
@@ -192,3 +225,42 @@ def test_crosscheck_4_layers(test_client: TestClient):
     m4 = res_l4.json()["results"][0]["matches"][0]
     assert m4["match_layer"] == "MATCH_4_REVERSE_FTS_AND_CONTRACT"
     assert m4["report_id"] == 9002
+
+
+def test_llm_v2_api_export_and_hybrid_crosscheck(test_client: TestClient):
+    # 1. Stats includes llm_enrichment block
+    st = test_client.get("/api/v1/stats").json()
+    assert st["llm_enrichment"]["enriched_reports"] == 1
+    assert st["llm_enrichment"]["confirmed_targets"] == 1
+    assert "v2.2" in st["llm_enrichment"]["prompt_versions"]
+
+    # 2. Report detail includes llm_extractions and llm_judgments
+    det = test_client.get("/api/v1/reports/9001").json()
+    assert len(det["llm_extractions"]) == 1
+    assert det["llm_extractions"][0]["report_severity"] == "IRREGULARIDADE_GRAVE_COM_EMPRESA"
+    assert len(det["llm_judgments"]) == 1
+    assert det["llm_judgments"][0]["entity_role_llm"] == "ALVO_IRREGULARIDADE_CONFIRMADA"
+    assert det["llm_judgments"][0]["quote_verified"] is True
+
+    # 3. Forensic cross-check attaches llm_judgment for BR-ACC backend
+    cc = test_client.post(
+        "/api/v1/forensic/cross-check",
+        json={"vendors": [{"cnpj": "00.000.000/0001-91", "name": "Construtora Alfa"}]},
+    ).json()
+    v_res = cc["results"][0]
+    assert v_res["llm_confirmed_targets_count"] == 1
+    m_llm = v_res["matches"][0]["llm_judgment"]
+    assert m_llm is not None
+    assert m_llm["entity_role_llm"] == "ALVO_IRREGULARIDADE_CONFIRMADA"
+    assert m_llm["damage_brl"] == 250000.0
+    assert "SOBREPRECO" in m_llm["bracc_aligned_trails"]
+
+    # 4. Open-source export endpoints /api/v1/llm/targets and /api/v1/llm/company/{cnpj}
+    targets = test_client.get("/api/v1/llm/targets?uf=DF&quote_verified_only=true").json()
+    assert targets["count"] == 1
+    assert targets["data"][0]["cnpj"] == "00000000000191"
+
+    dossier = test_client.get("/api/v1/llm/company/00.000.000/0001-91").json()
+    assert dossier["summary"]["llm_confirmed_targets_count"] == 1
+    assert dossier["summary"]["llm_max_damage_brl"] == 250000.0
+    assert "SOBREPRECO" in dossier["summary"]["bracc_aligned_trails"]

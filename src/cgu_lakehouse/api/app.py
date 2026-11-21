@@ -44,6 +44,7 @@ class VendorInput(BaseModel):
 class CrossCheckRequest(BaseModel):
     vendors: List[VendorInput]
     enable_reverse_fts: bool = True
+    prompt_version: Optional[str] = None
 
 
 class HybridSearchRequest(BaseModel):
@@ -80,6 +81,22 @@ def get_stats():
     self_healed_count = cursor.execute("SELECT COUNT(*) as c FROM reports WHERE self_healed = 1").fetchone()["c"]
     avg_quality = cursor.execute("SELECT AVG(quality_score) as a FROM reports WHERE status = 'INDEXED'").fetchone()["a"] or 100.0
 
+    llm_reports = cursor.execute("SELECT COUNT(DISTINCT report_id) as c FROM report_llm_extractions").fetchone()["c"]
+    llm_entities = cursor.execute("SELECT COUNT(*) as c FROM entity_llm_judgments").fetchone()["c"]
+    llm_targets = cursor.execute(
+        "SELECT COUNT(*) as c FROM entity_llm_judgments WHERE entity_role_llm = 'ALVO_IRREGULARIDADE_CONFIRMADA' AND cgu_status = 'CONFIRMADA'"
+    ).fetchone()["c"]
+    llm_collusive = cursor.execute(
+        "SELECT COUNT(*) as c FROM entity_llm_judgments WHERE entity_role_llm = 'PARTICIPANTE_CONLUIO_COTACAO' AND cgu_status = 'CONFIRMADA'"
+    ).fetchone()["c"]
+    llm_quotes_ok = cursor.execute(
+        "SELECT COUNT(*) as c FROM entity_llm_judgments WHERE quote_verified = 1"
+    ).fetchone()["c"]
+    prompt_versions = [
+        r["prompt_version"]
+        for r in cursor.execute("SELECT DISTINCT prompt_version FROM entity_llm_judgments ORDER BY prompt_version DESC").fetchall()
+    ]
+
     conn.close()
     return {
         "total_reports": total_reports,
@@ -88,6 +105,14 @@ def get_stats():
         "total_tables": total_tables,
         "self_healed_reports": self_healed_count,
         "average_quality_score": round(avg_quality, 1),
+        "llm_enrichment": {
+            "enriched_reports": llm_reports,
+            "judged_entities": llm_entities,
+            "confirmed_targets": llm_targets,
+            "collusive_quote_participants": llm_collusive,
+            "quotes_verified": llm_quotes_ok,
+            "prompt_versions": prompt_versions,
+        },
     }
 
 
@@ -166,6 +191,31 @@ def get_report_detail(report_id: int):
         (report_id,),
     ).fetchall()
 
+    llm_ext_rows = cursor.execute(
+        """
+        SELECT prompt_version, model_id, key_alias, has_confirmed_irregularity, report_severity,
+               executive_summary_forensic, findings_json, entities_json, recommendations_json,
+               latency_ms, status, created_at
+        FROM report_llm_extractions
+        WHERE report_id = ?
+        ORDER BY prompt_version DESC
+        """,
+        (report_id,),
+    ).fetchall()
+
+    llm_judg_rows = cursor.execute(
+        """
+        SELECT cnpj, prompt_version, entity_name, triage_model_id, judge_model_id,
+               entity_role_llm, typologies_json, cgu_status, damage_brl, literal_quote,
+               quote_verified, confidence, judge_reviewed, judge_overrode, judge_rationale,
+               bracc_aligned_trails_json, created_at
+        FROM entity_llm_judgments
+        WHERE report_id = ?
+        ORDER BY prompt_version DESC, cnpj ASC
+        """,
+        (report_id,),
+    ).fetchall()
+
     conn.close()
 
     parsed_tables = []
@@ -174,6 +224,24 @@ def get_report_detail(report_id: int):
         t_dict["headers"] = json.loads(t["headers_json"])
         t_dict["rows"] = json.loads(t["rows_json"])
         parsed_tables.append(t_dict)
+
+    llm_extractions = []
+    for ext in llm_ext_rows:
+        ed = dict(ext)
+        ed["findings"] = json.loads(ext["findings_json"] or "[]")
+        ed["entities_cited"] = json.loads(ext["entities_json"] or "[]")
+        ed["recommendations"] = json.loads(ext["recommendations_json"] or "[]")
+        llm_extractions.append(ed)
+
+    llm_judgments = []
+    for j in llm_judg_rows:
+        jd = dict(j)
+        jd["typologies"] = json.loads(j["typologies_json"] or "[]")
+        jd["bracc_aligned_trails"] = json.loads(j["bracc_aligned_trails_json"] or "[]")
+        jd["quote_verified"] = bool(j["quote_verified"])
+        jd["judge_reviewed"] = bool(j["judge_reviewed"])
+        jd["judge_overrode"] = bool(j["judge_overrode"])
+        llm_judgments.append(jd)
 
     rep_dict = dict(rep)
     rep_dict["quality_warnings"] = json.loads(rep["quality_warnings_json"] or "[]")
@@ -184,6 +252,8 @@ def get_report_detail(report_id: int):
         "sections": [dict(s) for s in sections],
         "tables": parsed_tables,
         "entities": [dict(e) for e in entities],
+        "llm_extractions": llm_extractions,
+        "llm_judgments": llm_judgments,
     }
 
 
@@ -252,6 +322,199 @@ def search_hybrid(req: HybridSearchRequest):
     results = hybrid_search(conn, req.query, limit=req.limit)
     conn.close()
     return {"query": req.query, "results": results}
+
+
+def _fetch_llm_judgment_for_match(
+    cursor,
+    report_id: int,
+    cnpj_digits: Optional[str],
+    prompt_version: Optional[str] = None,
+) -> Optional[Dict[str, Any]]:
+    digits = "".join(ch for ch in (cnpj_digits or "") if ch.isdigit())
+    if len(digits) != 14:
+        return None
+    if prompt_version:
+        row = cursor.execute(
+            """
+            SELECT cnpj, prompt_version, entity_name, triage_model_id, judge_model_id,
+                   entity_role_llm, typologies_json, cgu_status, damage_brl, literal_quote,
+                   quote_verified, confidence, judge_reviewed, judge_overrode, judge_rationale,
+                   bracc_aligned_trails_json
+            FROM entity_llm_judgments
+            WHERE report_id = ? AND cnpj = ? AND prompt_version = ?
+            """,
+            (report_id, digits, prompt_version),
+        ).fetchone()
+    else:
+        row = cursor.execute(
+            """
+            SELECT cnpj, prompt_version, entity_name, triage_model_id, judge_model_id,
+                   entity_role_llm, typologies_json, cgu_status, damage_brl, literal_quote,
+                   quote_verified, confidence, judge_reviewed, judge_overrode, judge_rationale,
+                   bracc_aligned_trails_json
+            FROM entity_llm_judgments
+            WHERE report_id = ? AND cnpj = ?
+            ORDER BY prompt_version DESC
+            LIMIT 1
+            """,
+            (report_id, digits),
+        ).fetchone()
+    if not row:
+        return None
+    out = dict(row)
+    out["typologies"] = json.loads(row["typologies_json"] or "[]")
+    out["bracc_aligned_trails"] = json.loads(row["bracc_aligned_trails_json"] or "[]")
+    out["quote_verified"] = bool(row["quote_verified"])
+    out["judge_reviewed"] = bool(row["judge_reviewed"])
+    out["judge_overrode"] = bool(row["judge_overrode"])
+    return out
+
+
+@app.get("/api/v1/llm/targets")
+def list_llm_confirmed_targets(
+    cnpj: Optional[str] = None,
+    uf: Optional[str] = None,
+    year: Optional[int] = None,
+    role: Optional[str] = None,
+    prompt_version: Optional[str] = None,
+    quote_verified_only: bool = False,
+    limit: int = Query(default=50, ge=1, le=500),
+    offset: int = Query(default=0, ge=0),
+):
+    """Exports LLM-verified fraud/irregularity targets from v_llm_confirmed_targets for external consumers and BR-ACC."""
+    conn = get_connection()
+    cursor = conn.cursor()
+
+    clauses = []
+    params: List[Any] = []
+    if cnpj:
+        clean_c = "".join(ch for ch in cnpj if ch.isdigit())
+        if len(clean_c) == 14:
+            clauses.append("cnpj = ?")
+            params.append(clean_c)
+        elif len(clean_c) >= 8:
+            clauses.append(" substr(cnpj, 1, 8) = ?")
+            params.append(clean_c[:8])
+    if uf:
+        clauses.append("uf = ?")
+        params.append(uf.upper())
+    if year:
+        clauses.append("published_year = ?")
+        params.append(year)
+    if role:
+        clauses.append("entity_role_llm = ?")
+        params.append(role.upper())
+    if prompt_version:
+        clauses.append("prompt_version = ?")
+        params.append(prompt_version)
+    if quote_verified_only:
+        clauses.append("quote_verified = 1")
+
+    where_sql = f"WHERE {' AND '.join(clauses)}" if clauses else ""
+    rows = cursor.execute(
+        f"""
+        SELECT *
+        FROM v_llm_confirmed_targets
+        {where_sql}
+        ORDER BY damage_brl DESC, report_id DESC
+        LIMIT ? OFFSET ?
+        """,
+        (*params, limit, offset),
+    ).fetchall()
+    conn.close()
+
+    items = []
+    for r in rows:
+        d = dict(r)
+        d["typologies"] = json.loads(r["typologies_json"] or "[]")
+        d["bracc_aligned_trails"] = json.loads(r["bracc_aligned_trails_json"] or "[]")
+        d["quote_verified"] = bool(r["quote_verified"])
+        d["judge_reviewed"] = bool(r["judge_reviewed"])
+        d["judge_overrode"] = bool(r["judge_overrode"])
+        items.append(d)
+
+    return {"data": items, "count": len(items), "offset": offset, "limit": limit}
+
+
+@app.get("/api/v1/llm/company/{cnpj:path}")
+def get_hybrid_company_dossier(cnpj: str, prompt_version: Optional[str] = None):
+    """Returns the complete hybrid (Deterministic v5.2 + LLM v2.2) CGU audit dossier for a CNPJ or 8-digit root."""
+    clean_digits = "".join(ch for ch in (cnpj or "") if ch.isdigit())
+    if len(clean_digits) < 8:
+        raise HTTPException(status_code=400, detail="Provide a valid 14-digit CNPJ or 8-digit CNPJ root.")
+    root8 = clean_digits[:8]
+
+    conn = get_connection()
+    cursor = conn.cursor()
+
+    det_rows = cursor.execute(
+        """
+        SELECT e.report_id, e.page_number, e.section_type, e.normalized_value, e.entity_name,
+               e.entity_role, e.infraction_category, e.bracc_trail_group, e.is_negated,
+               e.monetary_amount_brl, e.context_snippet, r.title, r.service_type,
+               r.audited_unit, r.uf, r.published_date, r.published_year
+        FROM report_entities e
+        JOIN reports r ON r.id = e.report_id
+        WHERE e.cnpj_root = ? OR e.normalized_value = ?
+        ORDER BY r.published_year DESC, e.report_id DESC, e.page_number ASC
+        """,
+        (root8, clean_digits),
+    ).fetchall()
+
+    pv_clause = "AND j.prompt_version = ?" if prompt_version else ""
+    pv_params = (root8, clean_digits, prompt_version) if prompt_version else (root8, clean_digits)
+    llm_rows = cursor.execute(
+        f"""
+        SELECT j.*, r.title, r.service_type, r.audited_unit, r.uf, r.published_date, r.published_year
+        FROM entity_llm_judgments j
+        JOIN reports r ON r.id = j.report_id
+        WHERE (substr(j.cnpj, 1, 8) = ? OR j.cnpj = ?)
+          {pv_clause}
+        ORDER BY j.prompt_version DESC, j.damage_brl DESC, j.report_id DESC
+        """,
+        pv_params,
+    ).fetchall()
+    conn.close()
+
+    llm_items = []
+    aligned_trails = set()
+    confirmed_cnt = 0
+    collusive_cnt = 0
+    benign_quote_cnt = 0
+    max_damage = 0.0
+    for r in llm_rows:
+        d = dict(r)
+        d["typologies"] = json.loads(r["typologies_json"] or "[]")
+        trails = json.loads(r["bracc_aligned_trails_json"] or "[]")
+        d["bracc_aligned_trails"] = trails
+        aligned_trails.update(trails)
+        d["quote_verified"] = bool(r["quote_verified"])
+        d["judge_reviewed"] = bool(r["judge_reviewed"])
+        d["judge_overrode"] = bool(r["judge_overrode"])
+        if r["entity_role_llm"] == "ALVO_IRREGULARIDADE_CONFIRMADA" and r["cgu_status"] == "CONFIRMADA":
+            confirmed_cnt += 1
+        elif r["entity_role_llm"] == "PARTICIPANTE_CONLUIO_COTACAO" and r["cgu_status"] == "CONFIRMADA":
+            collusive_cnt += 1
+        elif r["entity_role_llm"] == "FORNECEDOR_COTACAO_REFERENCIA":
+            benign_quote_cnt += 1
+        max_damage = max(max_damage, float(r["damage_brl"] or 0.0))
+        llm_items.append(d)
+
+    return {
+        "queried_cnpj": clean_digits,
+        "cnpj_root": root8,
+        "summary": {
+            "deterministic_occurrences": len(det_rows),
+            "llm_judgments_count": len(llm_items),
+            "llm_confirmed_targets_count": confirmed_cnt,
+            "llm_collusive_quotes_count": collusive_cnt,
+            "llm_benign_quotes_count": benign_quote_cnt,
+            "llm_max_damage_brl": round(max_damage, 2),
+            "bracc_aligned_trails": sorted(aligned_trails),
+        },
+        "llm_judgments": llm_items,
+        "deterministic_mentions": [dict(r) for r in det_rows],
+    }
 
 
 @app.post("/api/v1/forensic/cross-check")
@@ -399,6 +662,19 @@ def forensic_cross_check(req: CrossCheckRequest):
                         "matched_value": f"Contract instrument: {r['normalized_value']}",
                     })
 
+        llm_confirmed_for_vendor = 0
+        for m in vendor_matches:
+            cand_cnpj = raw_cnpj if len(raw_cnpj) == 14 else str(m.get("matched_value") or "")
+            if "Branch " in cand_cnpj:
+                cand_cnpj = cand_cnpj.split("Branch ")[-1].rstrip(")")
+            llm_j = _fetch_llm_judgment_for_match(cursor, int(m["report_id"]), cand_cnpj, req.prompt_version)
+            m["llm_judgment"] = llm_j
+            if llm_j and llm_j.get("entity_role_llm") in (
+                "ALVO_IRREGULARIDADE_CONFIRMADA",
+                "PARTICIPANTE_CONLUIO_COTACAO",
+            ) and llm_j.get("cgu_status") == "CONFIRMADA":
+                llm_confirmed_for_vendor += 1
+
         matches_result.append({
             "vendor": {
                 "cnpj": v.cnpj,
@@ -406,6 +682,7 @@ def forensic_cross_check(req: CrossCheckRequest):
                 "contract_number": v.contract_number,
             },
             "match_count": len(vendor_matches),
+            "llm_confirmed_targets_count": llm_confirmed_for_vendor,
             "matches": vendor_matches,
         })
 
