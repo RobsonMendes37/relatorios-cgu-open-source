@@ -1,0 +1,376 @@
+{
+  "protocol": {
+    "train_window": "2022-2024 (CV-5)",
+    "val_window": "2025 (out-of-time, entity-disjoint)",
+    "vault_2026_locked": true,
+    "no_ceis": true,
+    "n_train": {
+      "targets": 422,
+      "controls": 1000
+    },
+    "n_val_2025": {
+      "targets": 100,
+      "controls": 500
+    }
+  },
+  "subsets": {
+    "porte_2_c005": {
+      "n_features": 2,
+      "features": [
+        "log_avg_val",
+        "log_n_contracts"
+      ],
+      "selected_C": 0.05,
+      "train_2022_2024_cv5": {
+        "roc_auc": 0.8436,
+        "roc_auc_ci95": [
+          0.8209,
+          0.8661
+        ],
+        "pr_auc": 0.7222,
+        "lift_5": 3.08,
+        "prec_5_pct": 91.5,
+        "lift_10": 2.8,
+        "prec_10_pct": 83.1,
+        "lift_20": 2.49,
+        "prec_20_pct": 73.9
+      },
+      "val_2025_out_of_time": {
+        "roc_auc": 0.846,
+        "roc_auc_ci95": [
+          0.8043,
+          0.8844
+        ],
+        "pr_auc": 0.5619,
+        "lift_5": 4.6,
+        "prec_5_pct": 76.7,
+        "lift_10": 3.7,
+        "prec_10_pct": 61.7,
+        "lift_20": 2.85,
+        "prec_20_pct": 47.5
+      }
+    },
+    "porte_2_cvC": {
+      "n_features": 2,
+      "features": [
+        "log_avg_val",
+        "log_n_contracts"
+      ],
+      "selected_C": 0.05,
+      "train_2022_2024_cv5": {
+        "roc_auc": 0.8436,
+        "roc_auc_ci95": [
+          0.8209,
+          0.8661
+        ],
+        "pr_auc": 0.7222,
+        "lift_5": 3.08,
+        "prec_5_pct": 91.5,
+        "lift_10": 2.8,
+        "prec_10_pct": 83.1,
+        "lift_20": 2.49,
+        "prec_20_pct": 73.9
+      },
+      "val_2025_out_of_time": {
+        "roc_auc": 0.846,
+        "roc_auc_ci95": [
+          0.8043,
+          0.8844
+        ],
+        "pr_auc": 0.5619,
+        "lift_5": 4.6,
+        "prec_5_pct": 76.7,
+        "lift_10": 3.7,
+        "prec_10_pct": 61.7,
+        "lift_20": 2.85,
+        "prec_20_pct": 47.5
+      }
+    },
+    "escala_5_cvC": {
+      "n_features": 5,
+      "features": [
+        "log_avg_val",
+        "log_n_contracts",
+        "log_val_propostas",
+        "log_n_comp_editais",
+        "active_years"
+      ],
+      "selected_C": 0.25,
+      "train_2022_2024_cv5": {
+        "roc_auc": 0.8466,
+        "roc_auc_ci95": [
+          0.8239,
+          0.8686
+        ],
+        "pr_auc": 0.7244,
+        "lift_5": 3.18,
+        "prec_5_pct": 94.4,
+        "lift_10": 2.75,
+        "prec_10_pct": 81.7,
+        "lift_20": 2.46,
+        "prec_20_pct": 72.9
+      },
+      "val_2025_out_of_time": {
+        "roc_auc": 0.8627,
+        "roc_auc_ci95": [
+          0.8244,
+          0.8978
+        ],
+        "pr_auc": 0.607,
+        "lift_5": 4.2,
+        "prec_5_pct": 70.0,
+        "lift_10": 3.7,
+        "prec_10_pct": 61.7,
+        "lift_20": 3.1,
+        "prec_20_pct": 51.7
+      }
+    },
+    "sem_porte_25_cvC": {
+      "n_features": 25,
+      "features": [
+        "max_org_share",
+        "active_years",
+        "eb_cronologia",
+        "eb_relampago",
+        "eb_fuga",
+        "eb_sobrepreco",
+        "eb_aditivo",
+        "has_fracionamento",
+        "has_vigencia_efemera",
+        "log_n_socios",
+        "has_pub_partner",
+        "has_doacao",
+        "has_cnae_mismatch",
+        "has_fraude_me_epp",
+        "has_inapta",
+        "clustering_coeff",
+        "log_triangles",
+        "has_ep",
+        "log_n_comp_editais",
+        "eb_sb_comp",
+        "eb_sb_comp_100k",
+        "eb_other_canc_comp",
+        "eb_ceil_comp",
+        "eb_max_co_comp",
+        "log_val_propostas"
+      ],
+      "selected_C": 0.1,
+      "train_2022_2024_cv5": {
+        "roc_auc": 0.7772,
+        "roc_auc_ci95": [
+          0.7497,
+          0.8045
+        ],
+        "pr_auc": 0.6614,
+        "lift_5": 3.04,
+        "prec_5_pct": 90.1,
+        "lift_10": 2.75,
+        "prec_10_pct": 81.7,
+        "lift_20": 2.4,
+        "prec_20_pct": 71.1
+      },
+      "val_2025_out_of_time": {
+        "roc_auc": 0.7429,
+        "roc_auc_ci95": [
+          0.6813,
+          0.803
+        ],
+        "pr_auc": 0.4866,
+        "lift_5": 4.6,
+        "prec_5_pct": 76.7,
+        "lift_10": 3.5,
+        "prec_10_pct": 58.3,
+        "lift_20": 2.7,
+        "prec_20_pct": 45.0
+      }
+    },
+    "apenas_trilhas_rede_22_cvC": {
+      "n_features": 22,
+      "features": [
+        "max_org_share",
+        "eb_cronologia",
+        "eb_relampago",
+        "eb_fuga",
+        "eb_sobrepreco",
+        "eb_aditivo",
+        "has_fracionamento",
+        "has_vigencia_efemera",
+        "log_n_socios",
+        "has_pub_partner",
+        "has_doacao",
+        "has_cnae_mismatch",
+        "has_fraude_me_epp",
+        "has_inapta",
+        "clustering_coeff",
+        "log_triangles",
+        "has_ep",
+        "eb_sb_comp",
+        "eb_sb_comp_100k",
+        "eb_other_canc_comp",
+        "eb_ceil_comp",
+        "eb_max_co_comp"
+      ],
+      "selected_C": 0.01,
+      "train_2022_2024_cv5": {
+        "roc_auc": 0.7735,
+        "roc_auc_ci95": [
+          0.7442,
+          0.8026
+        ],
+        "pr_auc": 0.6621,
+        "lift_5": 3.08,
+        "prec_5_pct": 91.5,
+        "lift_10": 2.78,
+        "prec_10_pct": 82.4,
+        "lift_20": 2.44,
+        "prec_20_pct": 72.5
+      },
+      "val_2025_out_of_time": {
+        "roc_auc": 0.7311,
+        "roc_auc_ci95": [
+          0.6677,
+          0.7919
+        ],
+        "pr_auc": 0.4717,
+        "lift_5": 4.6,
+        "prec_5_pct": 76.7,
+        "lift_10": 3.5,
+        "prec_10_pct": 58.3,
+        "lift_20": 2.5,
+        "prec_20_pct": 41.7
+      }
+    },
+    "completo_27_c005": {
+      "n_features": 27,
+      "features": [
+        "log_avg_val",
+        "max_org_share",
+        "log_n_contracts",
+        "active_years",
+        "eb_cronologia",
+        "eb_relampago",
+        "eb_fuga",
+        "eb_sobrepreco",
+        "eb_aditivo",
+        "has_fracionamento",
+        "has_vigencia_efemera",
+        "log_n_socios",
+        "has_pub_partner",
+        "has_doacao",
+        "has_cnae_mismatch",
+        "has_fraude_me_epp",
+        "has_inapta",
+        "clustering_coeff",
+        "log_triangles",
+        "has_ep",
+        "log_n_comp_editais",
+        "eb_sb_comp",
+        "eb_sb_comp_100k",
+        "eb_other_canc_comp",
+        "eb_ceil_comp",
+        "eb_max_co_comp",
+        "log_val_propostas"
+      ],
+      "selected_C": 0.05,
+      "train_2022_2024_cv5": {
+        "roc_auc": 0.8469,
+        "roc_auc_ci95": [
+          0.8236,
+          0.8689
+        ],
+        "pr_auc": 0.7222,
+        "lift_5": 3.04,
+        "prec_5_pct": 90.1,
+        "lift_10": 2.8,
+        "prec_10_pct": 83.1,
+        "lift_20": 2.52,
+        "prec_20_pct": 74.6
+      },
+      "val_2025_out_of_time": {
+        "roc_auc": 0.8661,
+        "roc_auc_ci95": [
+          0.8267,
+          0.9023
+        ],
+        "pr_auc": 0.6212,
+        "lift_5": 5.2,
+        "prec_5_pct": 86.7,
+        "lift_10": 4.1,
+        "prec_10_pct": 68.3,
+        "lift_20": 3.15,
+        "prec_20_pct": 52.5
+      }
+    }
+  },
+  "paired_bootstrap": {
+    "train_2022_2024_cv5": {
+      "completo_vs_porte_2_c005": {
+        "delta_auc": 0.0033,
+        "ci95": [
+          -0.0076,
+          0.0138
+        ],
+        "p_value": 0.544
+      },
+      "completo_vs_porte_2_cvC": {
+        "delta_auc": 0.0033,
+        "ci95": [
+          -0.0076,
+          0.0138
+        ],
+        "p_value": 0.544
+      },
+      "completo_vs_escala_5_cvC": {
+        "delta_auc": 0.0003,
+        "ci95": [
+          -0.0089,
+          0.0087
+        ],
+        "p_value": 0.955
+      },
+      "completo_vs_trilhas_rede_22": {
+        "delta_auc": 0.0734,
+        "ci95": [
+          0.0519,
+          0.0939
+        ],
+        "p_value": 0.0
+      }
+    },
+    "val_2025_out_of_time": {
+      "completo_vs_porte_2_c005": {
+        "delta_auc": 0.0201,
+        "ci95": [
+          -0.0037,
+          0.0413
+        ],
+        "p_value": 0.088
+      },
+      "completo_vs_porte_2_cvC": {
+        "delta_auc": 0.0201,
+        "ci95": [
+          -0.0037,
+          0.0413
+        ],
+        "p_value": 0.088
+      },
+      "completo_vs_escala_5_cvC": {
+        "delta_auc": 0.0034,
+        "ci95": [
+          -0.0158,
+          0.0202
+        ],
+        "p_value": 0.667
+      },
+      "completo_vs_trilhas_rede_22": {
+        "delta_auc": 0.135,
+        "ci95": [
+          0.0871,
+          0.1871
+        ],
+        "p_value": 0.0
+      }
+    }
+  },
+  "elapsed_s": 370.9
+}

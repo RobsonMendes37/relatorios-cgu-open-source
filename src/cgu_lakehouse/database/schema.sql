@@ -140,6 +140,7 @@ CREATE INDEX IF NOT EXISTS idx_entities_lookup ON report_entities(entity_type, n
 CREATE INDEX IF NOT EXISTS idx_entities_root ON report_entities(cnpj_root);
 CREATE INDEX IF NOT EXISTS idx_entities_canonical ON report_entities(canonical_name);
 CREATE INDEX IF NOT EXISTS idx_entities_report ON report_entities(report_id);
+CREATE INDEX IF NOT EXISTS idx_entities_normalized ON report_entities(normalized_value);
 
 -- 7. Nível 6: Embeddings Vetoriais para Busca Semântica Híbrida
 CREATE TABLE IF NOT EXISTS report_embeddings (
@@ -267,6 +268,7 @@ CREATE TABLE IF NOT EXISTS entity_llm_judgments (
 
 CREATE INDEX IF NOT EXISTS idx_llm_judg_cnpj ON entity_llm_judgments(cnpj);
 CREATE INDEX IF NOT EXISTS idx_llm_judg_role ON entity_llm_judgments(entity_role_llm, cgu_status);
+CREATE INDEX IF NOT EXISTS idx_llm_judg_cnpj_root ON entity_llm_judgments(substr(cnpj, 1, 8));
 
 CREATE VIEW IF NOT EXISTS v_llm_confirmed_targets AS
 SELECT
@@ -319,6 +321,7 @@ CREATE TABLE IF NOT EXISTS entity_deterministic_v53 (
 
 CREATE INDEX IF NOT EXISTS idx_det_v53_cnpj ON entity_deterministic_v53(cnpj);
 CREATE INDEX IF NOT EXISTS idx_det_v53_role ON entity_deterministic_v53(v53_role);
+CREATE INDEX IF NOT EXISTS idx_det_v53_cnpj_root ON entity_deterministic_v53(cnpj_root);
 
 CREATE VIEW IF NOT EXISTS v_deterministic_v53_targets AS
 SELECT

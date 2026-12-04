@@ -1,0 +1,255 @@
+{
+  "protocol": {
+    "eval_window": "2026 (BLIND VAULT SINGLE OPENING - out-of-time, entity-disjoint)",
+    "prompt_version": "v2.2",
+    "frozen_model_sha256": "5fdc44375cb7ac73d0ce40fd465a7cac568621f5d3b8446741d422dffeb006ba",
+    "frozen_model_sha256_verified": true,
+    "regularization_C": 0.05,
+    "vault_2026_opened_at_utc": "2026-11-22T22:33:46.878476+00:00",
+    "no_ceis": true,
+    "domain": "PNCP",
+    "n_boot": 2000,
+    "seed": 42
+  },
+  "corpus_coverage_2026": {
+    "reports_2026_with_judgments": 224,
+    "entity_judgments_2026": 1098,
+    "quote_verified_count_2026": 1093,
+    "quote_verified_pct_2026": 99.54,
+    "raw_total_confirmed_targets_2026": 345,
+    "raw_disjoint_targets_2026": 330,
+    "neo4j_any_targets_2026": 165,
+    "neo4j_any_pct_2026": 50.0,
+    "pncp_targets_2026": 136,
+    "pncp_pct_2026": 41.2
+  },
+  "sample_sizes": {
+    "test_2026_targets_disjoint_pncp": 136,
+    "test_2026_controls_disjoint_pncp": 500
+  },
+  "test_2026_blind_vault_no_ceis": {
+    "motor_v2_sem_enviou_proposta": {
+      "roc_auc": 0.7699,
+      "roc_auc_ci95": [
+        0.7228,
+        0.8165
+      ],
+      "pr_auc": 0.568,
+      "lift_5": 3.92,
+      "prec_5_pct": 83.9,
+      "lift_10": 3.19,
+      "prec_10_pct": 68.3,
+      "lift_20": 2.43,
+      "prec_20_pct": 52.0
+    },
+    "motor_v3_com_enviou_proposta": {
+      "roc_auc": 0.7778,
+      "roc_auc_ci95": [
+        0.7305,
+        0.8262
+      ],
+      "pr_auc": 0.5789,
+      "lift_5": 3.62,
+      "prec_5_pct": 77.4,
+      "lift_10": 3.56,
+      "prec_10_pct": 76.2,
+      "lift_20": 2.65,
+      "prec_20_pct": 56.7
+    },
+    "ml_hibrido_l2_logreg": {
+      "roc_auc": 0.8174,
+      "roc_auc_ci95": [
+        0.7759,
+        0.8587
+      ],
+      "pr_auc": 0.6298,
+      "lift_5": 4.07,
+      "prec_5_pct": 87.1,
+      "lift_10": 3.79,
+      "prec_10_pct": 81.0,
+      "lift_20": 2.69,
+      "prec_20_pct": 57.5
+    },
+    "ensemble_05_v3_05_ml": {
+      "roc_auc": 0.8191,
+      "roc_auc_ci95": [
+        0.7773,
+        0.8598
+      ],
+      "pr_auc": 0.6297,
+      "lift_5": 3.92,
+      "prec_5_pct": 83.9,
+      "lift_10": 3.71,
+      "prec_10_pct": 79.4,
+      "lift_20": 2.84,
+      "prec_20_pct": 60.6
+    }
+  },
+  "paired_comparisons_2026": {
+    "v3_vs_v2": {
+      "delta_auc": 0.0079,
+      "ci95": [
+        -0.0123,
+        0.0311
+      ],
+      "p_value": 0.478
+    },
+    "ensemble_vs_v2": {
+      "delta_auc": 0.0492,
+      "ci95": [
+        0.0154,
+        0.0836
+      ],
+      "p_value": 0.004
+    },
+    "ensemble_vs_v3": {
+      "delta_auc": 0.0413,
+      "ci95": [
+        0.0141,
+        0.0672
+      ],
+      "p_value": 0.005
+    },
+    "ml_vs_v2": {
+      "delta_auc": 0.0475,
+      "ci95": [
+        0.0069,
+        0.0882
+      ],
+      "p_value": 0.022
+    },
+    "ml_vs_v3": {
+      "delta_auc": 0.0396,
+      "ci95": [
+        0.0044,
+        0.0729
+      ],
+      "p_value": 0.032
+    }
+  },
+  "with_ceis_sensitivity_2026": {
+    "motor_v2_with_ceis_roc_auc": 0.7683,
+    "motor_v2_delta_ceis": -0.0016,
+    "motor_v3_with_ceis_roc_auc": 0.7763,
+    "motor_v3_delta_ceis": -0.0015,
+    "ensemble_with_ceis_roc_auc": 0.8179,
+    "ensemble_delta_ceis": -0.0012
+  },
+  "bidding_trail_rates_pct_2026": {
+    "targets": {
+      "LICITANTE_UNICO_COMPETITIVO": 30.1,
+      "CANCELAMENTO_CONCORRENTE_EDITAL": 8.1,
+      "CO_VENCEDOR_RECORRENTE_COMPETITIVO": 1.5,
+      "PROPOSTA_NO_TETO_COMPETITIVO": 9.6
+    },
+    "controls": {
+      "LICITANTE_UNICO_COMPETITIVO": 4.0,
+      "CANCELAMENTO_CONCORRENTE_EDITAL": 5.4,
+      "CO_VENCEDOR_RECORRENTE_COMPETITIVO": 4.2,
+      "PROPOSTA_NO_TETO_COMPETITIVO": 0.8
+    },
+    "lifts": {
+      "LICITANTE_UNICO_COMPETITIVO": {
+        "target_pct": 30.1,
+        "control_pct": 4.0,
+        "lift": 7.53
+      },
+      "CANCELAMENTO_CONCORRENTE_EDITAL": {
+        "target_pct": 8.1,
+        "control_pct": 5.4,
+        "lift": 1.5
+      },
+      "CO_VENCEDOR_RECORRENTE_COMPETITIVO": {
+        "target_pct": 1.5,
+        "control_pct": 4.2,
+        "lift": 0.36
+      },
+      "PROPOSTA_NO_TETO_COMPETITIVO": {
+        "target_pct": 9.6,
+        "control_pct": 0.8,
+        "lift": 12.0
+      }
+    }
+  },
+  "risk_band_precision_2026": {
+    "ensemble": {
+      "ge_15": {
+        "threshold": 15.0,
+        "n_flagged": 352,
+        "n_targets": 118,
+        "precision_pct": 33.5
+      },
+      "ge_30": {
+        "threshold": 30.0,
+        "n_flagged": 181,
+        "n_targets": 90,
+        "precision_pct": 49.7
+      },
+      "ge_40": {
+        "threshold": 40.0,
+        "n_flagged": 109,
+        "n_targets": 71,
+        "precision_pct": 65.1
+      },
+      "ge_50": {
+        "threshold": 50.0,
+        "n_flagged": 70,
+        "n_targets": 53,
+        "precision_pct": 75.7
+      }
+    },
+    "ml_hibrido_l2_logreg": {
+      "ge_15": {
+        "threshold": 15.0,
+        "n_flagged": 522,
+        "n_targets": 130,
+        "precision_pct": 24.9
+      },
+      "ge_30": {
+        "threshold": 30.0,
+        "n_flagged": 308,
+        "n_targets": 114,
+        "precision_pct": 37.0
+      },
+      "ge_40": {
+        "threshold": 40.0,
+        "n_flagged": 234,
+        "n_targets": 103,
+        "precision_pct": 44.0
+      },
+      "ge_50": {
+        "threshold": 50.0,
+        "n_flagged": 190,
+        "n_targets": 91,
+        "precision_pct": 47.9
+      }
+    },
+    "motor_v3": {
+      "ge_15": {
+        "threshold": 15.0,
+        "n_flagged": 129,
+        "n_targets": 72,
+        "precision_pct": 55.8
+      },
+      "ge_30": {
+        "threshold": 30.0,
+        "n_flagged": 62,
+        "n_targets": 48,
+        "precision_pct": 77.4
+      },
+      "ge_40": {
+        "threshold": 40.0,
+        "n_flagged": 45,
+        "n_targets": 36,
+        "precision_pct": 80.0
+      },
+      "ge_50": {
+        "threshold": 50.0,
+        "n_flagged": 29,
+        "n_targets": 23,
+        "precision_pct": 79.3
+      }
+    }
+  },
+  "elapsed_s": 76.4
+}

@@ -1,0 +1,410 @@
+{
+  "neo4j_summary": {
+    "fornecedores": 1079188,
+    "contratos_total": 5718498,
+    "totals_by_source": {
+      "PNCP+TRANSPARENCIA": 20237,
+      "PNCP": 4514901,
+      "MIDES": 1050625,
+      "TRANSPARENCIA": 132735
+    },
+    "contracts_by_source_year": {
+      "MIDES": {
+        "2014": 66,
+        "2015": 164,
+        "2016": 2161,
+        "2017": 207488,
+        "2018": 202039,
+        "2019": 203946,
+        "2020": 189432,
+        "2021": 236884,
+        "2022": 8356,
+        "2023": 2
+      },
+      "PNCP": {
+        "2021": 5765,
+        "2022": 42565,
+        "2023": 270006,
+        "2024": 928372,
+        "2025": 1863859,
+        "2026": 1404312
+      },
+      "PNCP+TRANSPARENCIA": {
+        "2021": 124,
+        "2022": 1089,
+        "2023": 8011,
+        "2024": 5915,
+        "2025": 5098
+      },
+      "TRANSPARENCIA": {
+        "2014": 64,
+        "2015": 97,
+        "2016": 332,
+        "2017": 671,
+        "2018": 782,
+        "2019": 1101,
+        "2020": 5154,
+        "2021": 29829,
+        "2022": 32521,
+        "2023": 35896,
+        "2024": 15698,
+        "2025": 10339,
+        "2026": 18
+      }
+    }
+  },
+  "cgu_audit_lag": {
+    "global_2016_2026": {
+      "n": 5632,
+      "mean": 5.09,
+      "median": 5.0,
+      "iqr": [
+        3.0,
+        7.0
+      ],
+      "p90": 10.0
+    },
+    "period_2016_2020": {
+      "n": 4080,
+      "mean": 5.81,
+      "median": 6.0,
+      "iqr": [
+        4.0,
+        8.0
+      ],
+      "p90": 10.0
+    },
+    "period_2022_2026": {
+      "n": 1265,
+      "mean": 3.07,
+      "median": 2.0,
+      "iqr": [
+        1.0,
+        4.0
+      ],
+      "p90": 7.0
+    },
+    "period_2023_2026": {
+      "n": 999,
+      "mean": 2.89,
+      "median": 2.0,
+      "iqr": [
+        1.0,
+        4.0
+      ],
+      "p90": 6.0
+    },
+    "by_published_year": {
+      "2016": {
+        "total_reports": 8987,
+        "reports_with_entities": 8428,
+        "n": 2187,
+        "mean": 6.76,
+        "median": 7.0,
+        "iqr": [
+          5.0,
+          9.0
+        ],
+        "p90": 11.0,
+        "pct_med_contract_ge_2021": 0.0,
+        "pct_med_contract_ge_2024": 0.0
+      },
+      "2017": {
+        "total_reports": 1183,
+        "reports_with_entities": 1076,
+        "n": 470,
+        "mean": 4.45,
+        "median": 4.0,
+        "iqr": [
+          3.0,
+          6.0
+        ],
+        "p90": 8.0,
+        "pct_med_contract_ge_2021": 0.0,
+        "pct_med_contract_ge_2024": 0.0
+      },
+      "2018": {
+        "total_reports": 1874,
+        "reports_with_entities": 1577,
+        "n": 697,
+        "mean": 5.08,
+        "median": 5.0,
+        "iqr": [
+          4.0,
+          6.0
+        ],
+        "p90": 8.0,
+        "pct_med_contract_ge_2021": 0.0,
+        "pct_med_contract_ge_2024": 0.0
+      },
+      "2019": {
+        "total_reports": 1260,
+        "reports_with_entities": 1087,
+        "n": 481,
+        "mean": 4.63,
+        "median": 4.0,
+        "iqr": [
+          3.0,
+          6.0
+        ],
+        "p90": 8.0,
+        "pct_med_contract_ge_2021": 0.0,
+        "pct_med_contract_ge_2024": 0.0
+      },
+      "2020": {
+        "total_reports": 687,
+        "reports_with_entities": 580,
+        "n": 245,
+        "mean": 4.22,
+        "median": 3.0,
+        "iqr": [
+          2.0,
+          6.0
+        ],
+        "p90": 9.0,
+        "pct_med_contract_ge_2021": 0.0,
+        "pct_med_contract_ge_2024": 0.0
+      },
+      "2021": {
+        "total_reports": 661,
+        "reports_with_entities": 587,
+        "n": 287,
+        "mean": 3.85,
+        "median": 3.0,
+        "iqr": [
+          1.0,
+          6.0
+        ],
+        "p90": 8.0,
+        "pct_med_contract_ge_2021": 9.1,
+        "pct_med_contract_ge_2024": 0.0
+      },
+      "2022": {
+        "total_reports": 540,
+        "reports_with_entities": 478,
+        "n": 266,
+        "mean": 3.75,
+        "median": 3.0,
+        "iqr": [
+          2.0,
+          5.0
+        ],
+        "p90": 8.0,
+        "pct_med_contract_ge_2021": 21.4,
+        "pct_med_contract_ge_2024": 0.0
+      },
+      "2023": {
+        "total_reports": 523,
+        "reports_with_entities": 481,
+        "n": 286,
+        "mean": 3.16,
+        "median": 3.0,
+        "iqr": [
+          1.0,
+          5.0
+        ],
+        "p90": 6.5,
+        "pct_med_contract_ge_2021": 49.0,
+        "pct_med_contract_ge_2024": 0.0
+      },
+      "2024": {
+        "total_reports": 601,
+        "reports_with_entities": 419,
+        "n": 203,
+        "mean": 2.83,
+        "median": 2.0,
+        "iqr": [
+          1.0,
+          4.0
+        ],
+        "p90": 6.0,
+        "pct_med_contract_ge_2021": 68.5,
+        "pct_med_contract_ge_2024": 19.2
+      },
+      "2025": {
+        "total_reports": 636,
+        "reports_with_entities": 450,
+        "n": 230,
+        "mean": 2.36,
+        "median": 1.0,
+        "iqr": [
+          1.0,
+          3.0
+        ],
+        "p90": 6.1,
+        "pct_med_contract_ge_2021": 83.5,
+        "pct_med_contract_ge_2024": 56.1
+      },
+      "2026": {
+        "total_reports": 707,
+        "reports_with_entities": 548,
+        "n": 280,
+        "mean": 3.08,
+        "median": 2.0,
+        "iqr": [
+          1.0,
+          5.0
+        ],
+        "p90": 5.0,
+        "pct_med_contract_ge_2021": 91.1,
+        "pct_med_contract_ge_2024": 51.4
+      }
+    }
+  },
+  "cgu_v53_overlap": {
+    "by_published_year": {
+      "2016": {
+        "unique_alvos": 2900,
+        "in_neo4j": 743,
+        "in_neo4j_pct": 25.6,
+        "in_pncp": 448,
+        "in_pncp_pct": 15.4,
+        "in_mides": 124,
+        "in_mides_pct": 4.3,
+        "in_transparencia": 192,
+        "in_transparencia_pct": 6.6
+      },
+      "2017": {
+        "unique_alvos": 288,
+        "in_neo4j": 98,
+        "in_neo4j_pct": 34.0,
+        "in_pncp": 76,
+        "in_pncp_pct": 26.4,
+        "in_mides": 20,
+        "in_mides_pct": 6.9,
+        "in_transparencia": 27,
+        "in_transparencia_pct": 9.4
+      },
+      "2018": {
+        "unique_alvos": 321,
+        "in_neo4j": 114,
+        "in_neo4j_pct": 35.5,
+        "in_pncp": 73,
+        "in_pncp_pct": 22.7,
+        "in_mides": 32,
+        "in_mides_pct": 10.0,
+        "in_transparencia": 34,
+        "in_transparencia_pct": 10.6
+      },
+      "2019": {
+        "unique_alvos": 256,
+        "in_neo4j": 96,
+        "in_neo4j_pct": 37.5,
+        "in_pncp": 68,
+        "in_pncp_pct": 26.6,
+        "in_mides": 27,
+        "in_mides_pct": 10.5,
+        "in_transparencia": 23,
+        "in_transparencia_pct": 9.0
+      },
+      "2020": {
+        "unique_alvos": 142,
+        "in_neo4j": 62,
+        "in_neo4j_pct": 43.7,
+        "in_pncp": 43,
+        "in_pncp_pct": 30.3,
+        "in_mides": 20,
+        "in_mides_pct": 14.1,
+        "in_transparencia": 24,
+        "in_transparencia_pct": 16.9
+      },
+      "2021": {
+        "unique_alvos": 133,
+        "in_neo4j": 52,
+        "in_neo4j_pct": 39.1,
+        "in_pncp": 43,
+        "in_pncp_pct": 32.3,
+        "in_mides": 9,
+        "in_mides_pct": 6.8,
+        "in_transparencia": 20,
+        "in_transparencia_pct": 15.0
+      },
+      "2022": {
+        "unique_alvos": 179,
+        "in_neo4j": 82,
+        "in_neo4j_pct": 45.8,
+        "in_pncp": 64,
+        "in_pncp_pct": 35.8,
+        "in_mides": 16,
+        "in_mides_pct": 8.9,
+        "in_transparencia": 23,
+        "in_transparencia_pct": 12.8
+      },
+      "2023": {
+        "unique_alvos": 116,
+        "in_neo4j": 54,
+        "in_neo4j_pct": 46.6,
+        "in_pncp": 37,
+        "in_pncp_pct": 31.9,
+        "in_mides": 13,
+        "in_mides_pct": 11.2,
+        "in_transparencia": 19,
+        "in_transparencia_pct": 16.4
+      },
+      "2024": {
+        "unique_alvos": 81,
+        "in_neo4j": 41,
+        "in_neo4j_pct": 50.6,
+        "in_pncp": 28,
+        "in_pncp_pct": 34.6,
+        "in_mides": 7,
+        "in_mides_pct": 8.6,
+        "in_transparencia": 9,
+        "in_transparencia_pct": 11.1
+      },
+      "2025": {
+        "unique_alvos": 86,
+        "in_neo4j": 45,
+        "in_neo4j_pct": 52.3,
+        "in_pncp": 23,
+        "in_pncp_pct": 26.7,
+        "in_mides": 6,
+        "in_mides_pct": 7.0,
+        "in_transparencia": 10,
+        "in_transparencia_pct": 11.6
+      },
+      "2026": {
+        "unique_alvos": 153,
+        "in_neo4j": 63,
+        "in_neo4j_pct": 41.2,
+        "in_pncp": 46,
+        "in_pncp_pct": 30.1,
+        "in_mides": 7,
+        "in_mides_pct": 4.6,
+        "in_transparencia": 14,
+        "in_transparencia_pct": 9.2
+      }
+    },
+    "periods": {
+      "2016-2020": {
+        "unique_alvos": 3828,
+        "in_neo4j": 1066,
+        "in_neo4j_pct": 27.8,
+        "in_pncp": 672,
+        "in_pncp_pct": 17.6
+      },
+      "2021-2026": {
+        "unique_alvos": 735,
+        "in_neo4j": 331,
+        "in_neo4j_pct": 45.0,
+        "in_pncp": 238,
+        "in_pncp_pct": 32.4
+      },
+      "2022-2026": {
+        "unique_alvos": 604,
+        "in_neo4j": 280,
+        "in_neo4j_pct": 46.4,
+        "in_pncp": 196,
+        "in_pncp_pct": 32.5
+      },
+      "2023-2026": {
+        "unique_alvos": 425,
+        "in_neo4j": 198,
+        "in_neo4j_pct": 46.6,
+        "in_pncp": 132,
+        "in_pncp_pct": 31.1
+      }
+    }
+  },
+  "elapsed_s": 95.7
+}

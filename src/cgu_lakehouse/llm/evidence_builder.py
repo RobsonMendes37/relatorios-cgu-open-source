@@ -445,9 +445,33 @@ def build_entity_evidence_pack(
             }
         )
 
-    # Validate known_name strictly against immediate pre-CNPJ context (drops leaked neighbor names)
-    name_is_valid = _validate_known_name_for_cnpj(known_name, before_contexts)
-    validated_name = known_name if name_is_valid else None
+    # Load v5.3 deterministic metadata (repaired name + ORGAO_PUBLICO signal) when available
+    v53_row = None
+    try:
+        v53_row = conn.execute(
+            """
+            SELECT v53_entity_name, v53_role, v53_name_repaired, v53_evidence_snippet
+            FROM entity_deterministic_v53
+            WHERE report_id = ? AND cnpj = ?
+            """,
+            (report_id, clean_digits),
+        ).fetchone()
+    except sqlite3.OperationalError:
+        v53_row = None
+
+    # Prefer v5.3 repaired/validated name when clean, else validate known_name against immediate pre-CNPJ context
+    v53_name = v53_row["v53_entity_name"] if v53_row else None
+    v53_role = v53_row["v53_role"] if v53_row else None
+    v53_name_repaired = bool(v53_row["v53_name_repaired"]) if v53_row else False
+    v53_snippet = v53_row["v53_evidence_snippet"] if v53_row else None
+
+    validated_name: Optional[str] = None
+    if v53_name and not _looks_noisy_entity_name(v53_name) and (
+        v53_name_repaired or _validate_known_name_for_cnpj(v53_name, before_contexts)
+    ):
+        validated_name = v53_name
+    elif _validate_known_name_for_cnpj(known_name, before_contexts):
+        validated_name = known_name
 
     # Pass 2: If validated_name is a non-public entity, scan remaining body pages by name/acronym
     alias_patterns = _build_alias_patterns(validated_name)
@@ -536,6 +560,9 @@ def build_entity_evidence_pack(
         "cnpj": clean_digits,
         "formatted_cnpj": fmt_cnpj,
         "entity_name": validated_name,
+        "v53_role": v53_role,
+        "v53_name_repaired": v53_name_repaired,
+        "v53_evidence_snippet": v53_snippet,
         "hit_count": len(snippets),
         "evidence_pack_text": pack_text,
         "source_text": "\n".join(raw_sources + [pack_text]),

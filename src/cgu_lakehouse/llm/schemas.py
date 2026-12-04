@@ -53,72 +53,149 @@ TYPOLOGY_TO_BRACC_TRAILS: Dict[str, List[str]] = {
         "SOBREPRECO",
         "outliers_preco_compras",
         "jogo_planilha_aditivos",
+        "ADITIVO_EXCESSIVO",
+        "aditivo_precoce",
+        "estouro_aditivos",
+        "PROPOSTA_NO_TETO_COMPETITIVO",
+        "proposta_no_teto_competitivo",
     ],
     TypologyCode.DIRECIONAMENTO_LICITACAO.value: [
         "EDITAL_RELAMPAGO",
         "CRONOLOGIA_REVERSA",
         "cronologia",
         "licitante_unico",
+        "LICITANTE_UNICO_COMPETITIVO",
+        "licitante_unico_competitivo",
         "desclassificacao_menor_preco",
+        "CANCELAMENTO_CONCORRENTE_EDITAL",
+        "cancelamento_concorrente_edital",
+        "PROPOSTA_NO_TETO_COMPETITIVO",
+        "proposta_no_teto_competitivo",
+        "FUGA_MODALIDADE",
+        "inexigibilidade",
+        "FRACIONAMENTO_DESPESA",
     ],
     TypologyCode.CONLUIO_CARTEL_FRAUDE.value: [
         "cartel_comunidades",
         "colusao_cartel_cluster_louvain",
+        "CLUSTER_COLUSAO_GDS",
+        "CONLUIO_PROPOSTAS_SOCIOS_COMUNS",
         "conluio_propostas_socios_comuns",
         "cover_bidding",
         "conluio_societario",
         "empresas_espelho",
+        "LICITANTE_UNICO_COMPETITIVO",
+        "licitante_unico_competitivo",
+        "CANCELAMENTO_CONCORRENTE_EDITAL",
+        "cancelamento_concorrente_edital",
+        "CO_VENCEDOR_RECORRENTE_COMPETITIVO",
+        "co_vencedor_recorrente_competitivo",
+        "PROPOSTA_NO_TETO_COMPETITIVO",
+        "proposta_no_teto_competitivo",
+        "SOCIO_EMPRESA_SANCIONADA",
+        "ENDERECO_COMPARTILHADO",
+        "FUGA_MODALIDADE",
     ],
     TypologyCode.EMPRESA_FACHADA_LARANJA.value: [
         "DEPENDENCIA_MUNICIPAL",
         "dependencia",
         "concentracao",
         "mei_acima_teto",
+        "FRAUDE_BENEFICIO_ME_EPP",
         "salto_quantico_contratos",
+        "CAPITAL_SOCIAL_IRRISORIO",
+        "EMPRESA_BEBE",
+        "INCOMPATIBILIDADE_CNAE",
+        "SOCIO_EMPRESA_SANCIONADA",
+        "FORNECEDOR_INAPTO_BAIXADO",
+        "ENDERECO_COMPARTILHADO",
+        "CAPITAL_SOCIAL_IRRISORIO",
+        "EMPRESA_BEBE",
+        "INCOMPATIBILIDADE_CNAE",
+        "SOCIO_EMPRESA_SANCIONADA",
+        "ENDERECO_COMPARTILHADO",
     ],
     TypologyCode.DISPENSA_INEXIGIBILIDADE_INDEVIDA.value: [
+        "FUGA_MODALIDADE",
         "FUGA_DISPENSA",
         "modalidade",
+        "FRACIONAMENTO_DESPESA",
+        "VIGENCIA_EFEMERA_ALTO_VALOR",
+        "FRACIONAMENTO_DESPESA",
         "carona_srp",
         "fracionamento_mesmo_dia",
+        "inexigibilidade",
+        "inexigibilidade_recorrente",
     ],
     TypologyCode.INEXECUCAO_OBRA_SERVICO.value: [
         "estouro_aditivos",
+        "ADITIVO_EXCESSIVO",
+        "aditivo_precoce",
         "SOBREPRECO",
+        "VIGENCIA_EFEMERA_ALTO_VALOR",
+        "INIDONEIDADE_CEIS",
+        "SANCAO_HISTORICA_CGU",
+        "INIDONEIDADE_CEIS",
+        "SANCAO_HISTORICA_CGU",
     ],
     TypologyCode.PAGAMENTO_SEM_LASTRO.value: [
         "CRONOLOGIA_REVERSA",
         "cronologia",
+        "VIGENCIA_EFEMERA_ALTO_VALOR",
         "INIDONEIDADE_CEIS",
+        "SANCAO_HISTORICA_CGU",
+        "ADITIVO_EXCESSIVO",
+        "FUGA_MODALIDADE",
+        "EMENDA_PARLAMENTAR_ALVO",
     ],
     TypologyCode.IRREGULARIDADE_FISCAL_HABILITACAO.value: [
         "INIDONEIDADE_CEIS",
+        "SANCAO_HISTORICA_CGU",
         "sancao_cnep",
+        "sancao_cepim",
+        "fornecedor_situacao_inapta_baixada",
+        "FORNECEDOR_INAPTO_BAIXADO",
+        "sancao_cepim",
+        "fornecedor_situacao_inapta_baixada",
         "mei_acima_teto",
+        "FRAUDE_BENEFICIO_ME_EPP",
     ],
     TypologyCode.CONFLITO_INTERESSES_NEPOTISMO.value: [
+        "SOCIO_SERVIDOR_PEP",
         "conflito_interesses_doacao",
         "triangulo_doador_contratado",
         "candidato_contratou_fornecedor_campanha",
         "candidato_socio_contratado",
         "ciclos_financeiros",
+        "servidor_federal_socio",
+        "pep_socio_contratado",
+        "servidor_contratado_proprio_orgao",
     ],
     TypologyCode.ADITIVO_IRREGULAR.value: [
         "estouro_aditivos",
+        "ADITIVO_EXCESSIVO",
+        "aditivo_precoce",
         "jogo_planilha_aditivos",
         "SOBREPRECO",
     ],
     TypologyCode.SUBCONTRATACAO_ILEGAL.value: [
         "DEPENDENCIA_MUNICIPAL",
         "conluio_societario",
+        "SOCIO_EMPRESA_SANCIONADA",
+        "FUGA_MODALIDADE",
     ],
     TypologyCode.DESVIO_CONVENIO.value: [
         "emenda_fornecedor_sancionado",
         "triangulacao_emendas",
+        "EMENDA_PARLAMENTAR_ALVO",
+        "DEPENDENCIA_MUNICIPAL",
+        "FUGA_MODALIDADE",
     ],
     TypologyCode.FALTA_FISCALIZACAO.value: [
         "CRONOLOGIA_REVERSA",
         "morosidade_julgamento",
+        "ADITIVO_EXCESSIVO",
+        "aditivo_precoce",
     ],
     TypologyCode.OUTRAS_IRREGULARIDADES.value: [],
 }
@@ -331,6 +408,15 @@ class JudgeVerdict(BaseModel):
             return 0.5
 
 
+class JudgeBatchResponse(BaseModel):
+    vereditos: List[JudgeVerdict] = Field(default_factory=list)
+
+
+class FusedDigestAndTriageResponse(BaseModel):
+    relatorio: ReportDigestExtraction = Field(default_factory=ReportDigestExtraction)
+    julgamentos: List[EntityJudgmentItem] = Field(default_factory=list)
+
+
 # Flat OpenAPI-subset JSON schemas accepted directly by Gemini responseSchema
 GEMINI_REPORT_DIGEST_SCHEMA: Dict[str, Any] = {
     "type": "OBJECT",
@@ -440,4 +526,24 @@ GEMINI_JUDGE_SCHEMA: Dict[str, Any] = {
         "confianca_final",
         "justificativa_juiz",
     ],
+}
+
+GEMINI_JUDGE_BATCH_SCHEMA: Dict[str, Any] = {
+    "type": "OBJECT",
+    "properties": {
+        "vereditos": {
+            "type": "ARRAY",
+            "items": GEMINI_JUDGE_SCHEMA,
+        }
+    },
+    "required": ["vereditos"],
+}
+
+GEMINI_FUSED_DIGEST_TRIAGE_SCHEMA: Dict[str, Any] = {
+    "type": "OBJECT",
+    "properties": {
+        "relatorio": GEMINI_REPORT_DIGEST_SCHEMA,
+        "julgamentos": GEMINI_ENTITY_BATCH_SCHEMA["properties"]["julgamentos"],
+    },
+    "required": ["relatorio", "julgamentos"],
 }

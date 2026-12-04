@@ -201,6 +201,31 @@ def ensure_schema_migrations(conn: sqlite3.Connection) -> None:
             """
         )
 
+    existing_indexes = {
+        r[0]
+        for r in cursor.execute(
+            "SELECT name FROM sqlite_master WHERE type='index'"
+        ).fetchall()
+    }
+    lookup_indexes = (
+        (
+            "idx_entities_normalized",
+            "CREATE INDEX IF NOT EXISTS idx_entities_normalized ON report_entities(normalized_value);",
+        ),
+        (
+            "idx_llm_judg_cnpj_root",
+            "CREATE INDEX IF NOT EXISTS idx_llm_judg_cnpj_root ON entity_llm_judgments(substr(cnpj, 1, 8));",
+        ),
+        (
+            "idx_det_v53_cnpj_root",
+            "CREATE INDEX IF NOT EXISTS idx_det_v53_cnpj_root ON entity_deterministic_v53(cnpj_root);",
+        ),
+    )
+    for idx_name, idx_sql in lookup_indexes:
+        if idx_name not in existing_indexes:
+            cursor.execute(idx_sql)
+            ddl_executed = True
+
     if ddl_executed:
         conn.commit()
 

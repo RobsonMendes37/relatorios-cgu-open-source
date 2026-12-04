@@ -1,0 +1,1458 @@
+{
+  "generated_at": "2026-11-20T03:30:08.133150",
+  "sample_summary": {
+    "all_cgu_cnpjs_excluded_from_control": 60561,
+    "alvo_candidates": 1105,
+    "alvo_in_neo4j": 335,
+    "alvo_apuracao_in_neo4j": 223,
+    "alvo_reincidente_in_neo4j": 20,
+    "control_pool_size": 13391,
+    "control_sampled": 1000,
+    "control_in_neo4j": 983
+  },
+  "cohorts": {
+    "alvo_full": {
+      "cohort": "CGU_ALVO_EXPLICITO (Grafo Completo)",
+      "n_pos": 335,
+      "n_neg": 983,
+      "mean_pos_score": 25.41,
+      "mean_neg_score": 18.14,
+      "median_pos_score": 11.0,
+      "median_neg_score": 6.0,
+      "roc_auc": 0.562,
+      "roc_auc_ci95": [
+        0.5255,
+        0.6013
+      ],
+      "mwu_p": 0.0005714851589296304,
+      "pr_auc": 0.3146,
+      "pr_baseline": 0.2542,
+      "topk": {
+        "top_5pct": {
+          "k": 66,
+          "hits": 31,
+          "precision": 0.4697,
+          "recall": 0.0925,
+          "lift": 1.848
+        },
+        "top_10pct": {
+          "k": 132,
+          "hits": 53,
+          "precision": 0.4015,
+          "recall": 0.1582,
+          "lift": 1.58
+        },
+        "top_20pct": {
+          "k": 264,
+          "hits": 84,
+          "precision": 0.3182,
+          "recall": 0.2507,
+          "lift": 1.252
+        }
+      },
+      "models": {
+        "binary_current_CRITICO_ALTO": {
+          "tp": 212,
+          "n_pos": 335,
+          "tpr": 0.6328,
+          "fp": 616,
+          "n_neg": 983,
+          "fpr": 0.6267,
+          "specificity": 0.3733,
+          "precision": 0.256,
+          "f1": 0.3646,
+          "lift": 1.01,
+          "odds_ratio": 1.026,
+          "fisher_p": 0.8958638912543346
+        },
+        "weighted_ALTO_CRITICO_ge35": {
+          "tp": 87,
+          "n_pos": 335,
+          "tpr": 0.2597,
+          "fp": 197,
+          "n_neg": 983,
+          "fpr": 0.2004,
+          "specificity": 0.7996,
+          "precision": 0.3063,
+          "f1": 0.2811,
+          "lift": 1.296,
+          "odds_ratio": 1.402,
+          "fisher_p": 0.025610087056907812
+        },
+        "weighted_CRITICO_ge55": {
+          "tp": 60,
+          "n_pos": 335,
+          "tpr": 0.1791,
+          "fp": 121,
+          "n_neg": 983,
+          "fpr": 0.1231,
+          "specificity": 0.8769,
+          "precision": 0.3315,
+          "f1": 0.2326,
+          "lift": 1.455,
+          "odds_ratio": 1.559,
+          "fisher_p": 0.012879214878081904
+        },
+        "ablation_no_ceis_ge35": {
+          "tp": 85,
+          "n_pos": 335,
+          "tpr": 0.2537,
+          "fp": 187,
+          "n_neg": 983,
+          "fpr": 0.1902,
+          "specificity": 0.8098,
+          "precision": 0.3125,
+          "f1": 0.2801,
+          "lift": 1.334,
+          "odds_ratio": 1.45,
+          "fisher_p": 0.015312894996488248
+        }
+      },
+      "ablation_no_ceis": {
+        "roc_auc": 0.5644,
+        "mwu_p": 0.0003411728888759241,
+        "mean_pos": 24.86,
+        "mean_neg": 17.31
+      },
+      "exposure_controlled_active_only": {
+        "n_pos": 254,
+        "n_neg": 776,
+        "roc_auc": 0.6167,
+        "mwu_p": 1.6097375120280567e-08,
+        "mean_pos": 33.52,
+        "mean_neg": 22.97
+      },
+      "early_warning": {
+        "n_with_dates": 189,
+        "n_before_cgu": 48,
+        "pct_before_cgu": 25.4,
+        "median_lead_days": 1048,
+        "mean_lead_days": 1028.0,
+        "p25_lead_days": 497,
+        "p75_lead_days": 1406
+      }
+    },
+    "alvo_ex_ante": {
+      "cohort": "CGU_ALVO_EXPLICITO (Estrito Ex-Ante)",
+      "n_pos": 335,
+      "n_neg": 983,
+      "mean_pos_score": 18.26,
+      "mean_neg_score": 18.14,
+      "median_pos_score": 6.0,
+      "median_neg_score": 6.0,
+      "roc_auc": 0.4744,
+      "roc_auc_ci95": [
+        0.4404,
+        0.5132
+      ],
+      "mwu_p": 0.1535012989387455,
+      "pr_auc": 0.2559,
+      "pr_baseline": 0.2542,
+      "topk": {
+        "top_5pct": {
+          "k": 66,
+          "hits": 20,
+          "precision": 0.303,
+          "recall": 0.0597,
+          "lift": 1.192
+        },
+        "top_10pct": {
+          "k": 132,
+          "hits": 37,
+          "precision": 0.2803,
+          "recall": 0.1104,
+          "lift": 1.103
+        },
+        "top_20pct": {
+          "k": 264,
+          "hits": 71,
+          "precision": 0.2689,
+          "recall": 0.2119,
+          "lift": 1.058
+        }
+      },
+      "models": {
+        "binary_current_CRITICO_ALTO": {
+          "tp": 212,
+          "n_pos": 335,
+          "tpr": 0.6328,
+          "fp": 616,
+          "n_neg": 983,
+          "fpr": 0.6267,
+          "specificity": 0.3733,
+          "precision": 0.256,
+          "f1": 0.3646,
+          "lift": 1.01,
+          "odds_ratio": 1.026,
+          "fisher_p": 0.8958638912543346
+        },
+        "weighted_ALTO_CRITICO_ge35": {
+          "tp": 71,
+          "n_pos": 335,
+          "tpr": 0.2119,
+          "fp": 197,
+          "n_neg": 983,
+          "fpr": 0.2004,
+          "specificity": 0.7996,
+          "precision": 0.2649,
+          "f1": 0.2355,
+          "lift": 1.058,
+          "odds_ratio": 1.076,
+          "fisher_p": 0.6382253319093059
+        },
+        "weighted_CRITICO_ge55": {
+          "tp": 40,
+          "n_pos": 335,
+          "tpr": 0.1194,
+          "fp": 121,
+          "n_neg": 983,
+          "fpr": 0.1231,
+          "specificity": 0.8769,
+          "precision": 0.2484,
+          "f1": 0.1613,
+          "lift": 0.97,
+          "odds_ratio": 0.973,
+          "fisher_p": 0.9231499447341265
+        },
+        "ablation_no_ceis_ge35": {
+          "tp": 85,
+          "n_pos": 335,
+          "tpr": 0.2537,
+          "fp": 187,
+          "n_neg": 983,
+          "fpr": 0.1902,
+          "specificity": 0.8098,
+          "precision": 0.3125,
+          "f1": 0.2801,
+          "lift": 1.334,
+          "odds_ratio": 1.45,
+          "fisher_p": 0.015312894996488248
+        }
+      },
+      "ablation_no_ceis": {
+        "roc_auc": 0.5644,
+        "mwu_p": 0.0003411728888759241,
+        "mean_pos": 24.86,
+        "mean_neg": 17.31
+      },
+      "exposure_controlled_active_only": {
+        "n_pos": 254,
+        "n_neg": 776,
+        "roc_auc": 0.4809,
+        "mwu_p": 0.35334935482114904,
+        "mean_pos": 24.09,
+        "mean_neg": 22.97
+      },
+      "early_warning": {
+        "n_with_dates": 189,
+        "n_before_cgu": 48,
+        "pct_before_cgu": 25.4,
+        "median_lead_days": 1048,
+        "mean_lead_days": 1028.0,
+        "p25_lead_days": 497,
+        "p75_lead_days": 1406
+      }
+    },
+    "alvo_apuracao": {
+      "cohort": "CGU_ALVO_APURACAO (Grafo Completo)",
+      "n_pos": 223,
+      "n_neg": 983,
+      "mean_pos_score": 26.29,
+      "mean_neg_score": 18.14,
+      "median_pos_score": 13.0,
+      "median_neg_score": 6.0,
+      "roc_auc": 0.5798,
+      "roc_auc_ci95": [
+        0.5398,
+        0.6243
+      ],
+      "mwu_p": 0.0001563243757929355,
+      "pr_auc": 0.2422,
+      "pr_baseline": 0.1849,
+      "topk": {
+        "top_5pct": {
+          "k": 60,
+          "hits": 23,
+          "precision": 0.3833,
+          "recall": 0.1031,
+          "lift": 2.073
+        },
+        "top_10pct": {
+          "k": 121,
+          "hits": 38,
+          "precision": 0.314,
+          "recall": 0.1704,
+          "lift": 1.698
+        },
+        "top_20pct": {
+          "k": 241,
+          "hits": 57,
+          "precision": 0.2365,
+          "recall": 0.2556,
+          "lift": 1.279
+        }
+      },
+      "models": {
+        "binary_current_CRITICO_ALTO": {
+          "tp": 147,
+          "n_pos": 223,
+          "tpr": 0.6592,
+          "fp": 616,
+          "n_neg": 983,
+          "fpr": 0.6267,
+          "specificity": 0.3733,
+          "precision": 0.1927,
+          "f1": 0.2982,
+          "lift": 1.052,
+          "odds_ratio": 1.149,
+          "fisher_p": 0.3975552749300062
+        },
+        "weighted_ALTO_CRITICO_ge35": {
+          "tp": 59,
+          "n_pos": 223,
+          "tpr": 0.2646,
+          "fp": 197,
+          "n_neg": 983,
+          "fpr": 0.2004,
+          "specificity": 0.7996,
+          "precision": 0.2305,
+          "f1": 0.2463,
+          "lift": 1.32,
+          "odds_ratio": 1.44,
+          "fisher_p": 0.03716204234743352
+        },
+        "weighted_CRITICO_ge55": {
+          "tp": 41,
+          "n_pos": 223,
+          "tpr": 0.1839,
+          "fp": 121,
+          "n_neg": 983,
+          "fpr": 0.1231,
+          "specificity": 0.8769,
+          "precision": 0.2531,
+          "f1": 0.213,
+          "lift": 1.494,
+          "odds_ratio": 1.614,
+          "fisher_p": 0.021890593759496264
+        },
+        "ablation_no_ceis_ge35": {
+          "tp": 58,
+          "n_pos": 223,
+          "tpr": 0.2601,
+          "fp": 187,
+          "n_neg": 983,
+          "fpr": 0.1902,
+          "specificity": 0.8098,
+          "precision": 0.2367,
+          "f1": 0.2479,
+          "lift": 1.367,
+          "odds_ratio": 1.502,
+          "fisher_p": 0.02131891194090274
+        }
+      },
+      "ablation_no_ceis": {
+        "roc_auc": 0.5832,
+        "mwu_p": 7.958894183859486e-05,
+        "mean_pos": 26.04,
+        "mean_neg": 17.31
+      },
+      "exposure_controlled_active_only": {
+        "n_pos": 177,
+        "n_neg": 776,
+        "roc_auc": 0.614,
+        "mwu_p": 1.6500736300323727e-06,
+        "mean_pos": 33.12,
+        "mean_neg": 22.97
+      },
+      "early_warning": {
+        "n_with_dates": 132,
+        "n_before_cgu": 29,
+        "pct_before_cgu": 21.97,
+        "median_lead_days": 1052,
+        "mean_lead_days": 1098.9,
+        "p25_lead_days": 536,
+        "p75_lead_days": 1663
+      }
+    },
+    "alvo_reincidente": {
+      "cohort": "CGU_ALVO_REINCIDENTE (>=2 relatorios)",
+      "n_pos": 20,
+      "n_neg": 983,
+      "mean_pos_score": 26.25,
+      "mean_neg_score": 18.14,
+      "median_pos_score": 15.5,
+      "median_neg_score": 6.0,
+      "roc_auc": 0.628,
+      "roc_auc_ci95": [
+        0.5145,
+        0.7378
+      ],
+      "mwu_p": 0.04575513905928868,
+      "pr_auc": 0.0309,
+      "pr_baseline": 0.0199,
+      "topk": {
+        "top_5pct": {
+          "k": 50,
+          "hits": 2,
+          "precision": 0.04,
+          "recall": 0.1,
+          "lift": 2.006
+        },
+        "top_10pct": {
+          "k": 100,
+          "hits": 3,
+          "precision": 0.03,
+          "recall": 0.15,
+          "lift": 1.504
+        },
+        "top_20pct": {
+          "k": 201,
+          "hits": 4,
+          "precision": 0.0199,
+          "recall": 0.2,
+          "lift": 0.998
+        }
+      },
+      "models": {
+        "binary_current_CRITICO_ALTO": {
+          "tp": 14,
+          "n_pos": 20,
+          "tpr": 0.7,
+          "fp": 616,
+          "n_neg": 983,
+          "fpr": 0.6267,
+          "specificity": 0.3733,
+          "precision": 0.0222,
+          "f1": 0.0431,
+          "lift": 1.117,
+          "odds_ratio": 1.33,
+          "fisher_p": 0.6421909955077598
+        },
+        "weighted_ALTO_CRITICO_ge35": {
+          "tp": 4,
+          "n_pos": 20,
+          "tpr": 0.2,
+          "fp": 197,
+          "n_neg": 983,
+          "fpr": 0.2004,
+          "specificity": 0.7996,
+          "precision": 0.0199,
+          "f1": 0.0362,
+          "lift": 0.998,
+          "odds_ratio": 1.086,
+          "fisher_p": 1.0
+        },
+        "weighted_CRITICO_ge55": {
+          "tp": 3,
+          "n_pos": 20,
+          "tpr": 0.15,
+          "fp": 121,
+          "n_neg": 983,
+          "fpr": 0.1231,
+          "specificity": 0.8769,
+          "precision": 0.0242,
+          "f1": 0.0417,
+          "lift": 1.219,
+          "odds_ratio": 1.42,
+          "fisher_p": 0.7280003240001808
+        },
+        "ablation_no_ceis_ge35": {
+          "tp": 3,
+          "n_pos": 20,
+          "tpr": 0.15,
+          "fp": 187,
+          "n_neg": 983,
+          "fpr": 0.1902,
+          "specificity": 0.8098,
+          "precision": 0.0158,
+          "f1": 0.0286,
+          "lift": 0.789,
+          "odds_ratio": 0.85,
+          "fisher_p": 1.0
+        }
+      },
+      "ablation_no_ceis": {
+        "roc_auc": 0.6205,
+        "mwu_p": 0.060084414303741104,
+        "mean_pos": 23.25,
+        "mean_neg": 17.31
+      },
+      "exposure_controlled_active_only": {
+        "n_pos": 17,
+        "n_neg": 776,
+        "roc_auc": 0.6379,
+        "mwu_p": 0.048220691312040376,
+        "mean_pos": 30.88,
+        "mean_neg": 22.97
+      },
+      "early_warning": {
+        "n_with_dates": 14,
+        "n_before_cgu": 4,
+        "pct_before_cgu": 28.57,
+        "median_lead_days": 345,
+        "mean_lead_days": 697,
+        "p25_lead_days": 220,
+        "p75_lead_days": 1926
+      }
+    }
+  },
+  "trail_ablation": [
+    {
+      "trail": "modalidade",
+      "tp": 11,
+      "n_pos": 335,
+      "tpr": 0.0328,
+      "fp": 5,
+      "n_neg": 983,
+      "fpr": 0.0051,
+      "specificity": 0.9949,
+      "precision": 0.6875,
+      "f1": 0.0627,
+      "lift": 6.456,
+      "odds_ratio": 6.305,
+      "fisher_p": 0.00030542492028521554
+    },
+    {
+      "trail": "outliers_preco_compras",
+      "tp": 11,
+      "n_pos": 335,
+      "tpr": 0.0328,
+      "fp": 5,
+      "n_neg": 983,
+      "fpr": 0.0051,
+      "specificity": 0.9949,
+      "precision": 0.6875,
+      "f1": 0.0627,
+      "lift": 6.456,
+      "odds_ratio": 6.305,
+      "fisher_p": 0.00030542492028521554
+    },
+    {
+      "trail": "cronologia",
+      "tp": 4,
+      "n_pos": 335,
+      "tpr": 0.0119,
+      "fp": 2,
+      "n_neg": 983,
+      "fpr": 0.002,
+      "specificity": 0.998,
+      "precision": 0.6667,
+      "f1": 0.0235,
+      "lift": 5.869,
+      "odds_ratio": 5.329,
+      "fisher_p": 0.039481528423645336
+    },
+    {
+      "trail": "carona_srp",
+      "tp": 11,
+      "n_pos": 335,
+      "tpr": 0.0328,
+      "fp": 6,
+      "n_neg": 983,
+      "fpr": 0.0061,
+      "specificity": 0.9939,
+      "precision": 0.6471,
+      "f1": 0.0625,
+      "lift": 5.38,
+      "odds_ratio": 5.33,
+      "fisher_p": 0.000670245459358044
+    },
+    {
+      "trail": "licitante_unico",
+      "tp": 9,
+      "n_pos": 335,
+      "tpr": 0.0269,
+      "fp": 6,
+      "n_neg": 983,
+      "fpr": 0.0061,
+      "specificity": 0.9939,
+      "precision": 0.6,
+      "f1": 0.0514,
+      "lift": 4.401,
+      "odds_ratio": 4.376,
+      "fisher_p": 0.004504513629172735
+    },
+    {
+      "trail": "mei_acima_teto",
+      "tp": 9,
+      "n_pos": 335,
+      "tpr": 0.0269,
+      "fp": 6,
+      "n_neg": 983,
+      "fpr": 0.0061,
+      "specificity": 0.9939,
+      "precision": 0.6,
+      "f1": 0.0514,
+      "lift": 4.401,
+      "odds_ratio": 4.376,
+      "fisher_p": 0.004504513629172735
+    },
+    {
+      "trail": "recorrencia",
+      "tp": 3,
+      "n_pos": 335,
+      "tpr": 0.009,
+      "fp": 2,
+      "n_neg": 983,
+      "fpr": 0.002,
+      "specificity": 0.998,
+      "precision": 0.6,
+      "f1": 0.0176,
+      "lift": 4.401,
+      "odds_ratio": 4.133,
+      "fisher_p": 0.10756263431802403
+    },
+    {
+      "trail": "salto_quantico_contratos",
+      "tp": 4,
+      "n_pos": 335,
+      "tpr": 0.0119,
+      "fp": 3,
+      "n_neg": 983,
+      "fpr": 0.0031,
+      "specificity": 0.9969,
+      "precision": 0.5714,
+      "f1": 0.0234,
+      "lift": 3.912,
+      "odds_ratio": 3.803,
+      "fisher_p": 0.0739372100653126
+    },
+    {
+      "trail": "dependencia",
+      "tp": 13,
+      "n_pos": 335,
+      "tpr": 0.0388,
+      "fp": 13,
+      "n_neg": 983,
+      "fpr": 0.0132,
+      "specificity": 0.9868,
+      "precision": 0.5,
+      "f1": 0.072,
+      "lift": 2.934,
+      "odds_ratio": 3.009,
+      "fisher_p": 0.0060537871957827265
+    },
+    {
+      "trail": "desclassificacao_menor_preco",
+      "tp": 4,
+      "n_pos": 335,
+      "tpr": 0.0119,
+      "fp": 4,
+      "n_neg": 983,
+      "fpr": 0.0041,
+      "specificity": 0.9959,
+      "precision": 0.5,
+      "f1": 0.0233,
+      "lift": 2.934,
+      "odds_ratio": 2.955,
+      "fisher_p": 0.11901081343332127
+    },
+    {
+      "trail": "fracionamento_mesmo_dia",
+      "tp": 4,
+      "n_pos": 335,
+      "tpr": 0.0119,
+      "fp": 4,
+      "n_neg": 983,
+      "fpr": 0.0041,
+      "specificity": 0.9959,
+      "precision": 0.5,
+      "f1": 0.0233,
+      "lift": 2.934,
+      "odds_ratio": 2.955,
+      "fisher_p": 0.11901081343332127
+    },
+    {
+      "trail": "morosidade_julgamento",
+      "tp": 5,
+      "n_pos": 335,
+      "tpr": 0.0149,
+      "fp": 5,
+      "n_neg": 983,
+      "fpr": 0.0051,
+      "specificity": 0.9949,
+      "precision": 0.5,
+      "f1": 0.029,
+      "lift": 2.934,
+      "odds_ratio": 2.961,
+      "fisher_p": 0.1349429356819595
+    },
+    {
+      "trail": "proposta_limite_sem_desconto",
+      "tp": 3,
+      "n_pos": 335,
+      "tpr": 0.009,
+      "fp": 3,
+      "n_neg": 983,
+      "fpr": 0.0031,
+      "specificity": 0.9969,
+      "precision": 0.5,
+      "f1": 0.0176,
+      "lift": 2.934,
+      "odds_ratio": 2.949,
+      "fisher_p": 0.17564374021240273
+    },
+    {
+      "trail": "concentracao",
+      "tp": 11,
+      "n_pos": 335,
+      "tpr": 0.0328,
+      "fp": 13,
+      "n_neg": 983,
+      "fpr": 0.0132,
+      "specificity": 0.9868,
+      "precision": 0.4583,
+      "f1": 0.0613,
+      "lift": 2.483,
+      "odds_ratio": 2.548,
+      "fisher_p": 0.030639968549085853
+    },
+    {
+      "trail": "concentracao_orgao_fornecedor",
+      "tp": 10,
+      "n_pos": 335,
+      "tpr": 0.0299,
+      "fp": 14,
+      "n_neg": 983,
+      "fpr": 0.0142,
+      "specificity": 0.9858,
+      "precision": 0.4167,
+      "f1": 0.0557,
+      "lift": 2.096,
+      "odds_ratio": 2.157,
+      "fisher_p": 0.0936911695799584
+    },
+    {
+      "trail": "hiperconcentracao_orgao",
+      "tp": 10,
+      "n_pos": 335,
+      "tpr": 0.0299,
+      "fp": 14,
+      "n_neg": 983,
+      "fpr": 0.0142,
+      "specificity": 0.9858,
+      "precision": 0.4167,
+      "f1": 0.0557,
+      "lift": 2.096,
+      "odds_ratio": 2.157,
+      "fisher_p": 0.0936911695799584
+    },
+    {
+      "trail": "FUGA_DISPENSA",
+      "tp": 90,
+      "n_pos": 335,
+      "tpr": 0.2687,
+      "fp": 142,
+      "n_neg": 983,
+      "fpr": 0.1445,
+      "specificity": 0.8555,
+      "precision": 0.3879,
+      "f1": 0.3175,
+      "lift": 1.86,
+      "odds_ratio": 2.177,
+      "fisher_p": 7.646090780508208e-07
+    },
+    {
+      "trail": "CRONOLOGIA_REVERSA",
+      "tp": 152,
+      "n_pos": 335,
+      "tpr": 0.4537,
+      "fp": 299,
+      "n_neg": 983,
+      "fpr": 0.3042,
+      "specificity": 0.6958,
+      "precision": 0.337,
+      "f1": 0.3868,
+      "lift": 1.492,
+      "odds_ratio": 1.899,
+      "fisher_p": 1.0291796589622389e-06
+    },
+    {
+      "trail": "aditivo_precoce",
+      "tp": 2,
+      "n_pos": 335,
+      "tpr": 0.006,
+      "fp": 4,
+      "n_neg": 983,
+      "fpr": 0.0041,
+      "specificity": 0.9959,
+      "precision": 0.3333,
+      "f1": 0.0117,
+      "lift": 1.467,
+      "odds_ratio": 1.632,
+      "fisher_p": 0.6476324398921897
+    },
+    {
+      "trail": "conflito_interesses_doacao",
+      "tp": 4,
+      "n_pos": 335,
+      "tpr": 0.0119,
+      "fp": 8,
+      "n_neg": 983,
+      "fpr": 0.0081,
+      "specificity": 0.9919,
+      "precision": 0.3333,
+      "f1": 0.0231,
+      "lift": 1.467,
+      "odds_ratio": 1.558,
+      "fisher_p": 0.5134921667304888
+    },
+    {
+      "trail": "EDITAL_RELAMPAGO",
+      "tp": 106,
+      "n_pos": 335,
+      "tpr": 0.3164,
+      "fp": 245,
+      "n_neg": 983,
+      "fpr": 0.2492,
+      "specificity": 0.7508,
+      "precision": 0.302,
+      "f1": 0.309,
+      "lift": 1.27,
+      "odds_ratio": 1.396,
+      "fisher_p": 0.01818290231335479
+    },
+    {
+      "trail": "SOBREPRECO",
+      "tp": 56,
+      "n_pos": 335,
+      "tpr": 0.1672,
+      "fp": 136,
+      "n_neg": 983,
+      "fpr": 0.1384,
+      "specificity": 0.8616,
+      "precision": 0.2917,
+      "f1": 0.2125,
+      "lift": 1.208,
+      "odds_ratio": 1.255,
+      "fisher_p": 0.20942185568518248
+    },
+    {
+      "trail": "captura_orcamentaria",
+      "tp": 2,
+      "n_pos": 335,
+      "tpr": 0.006,
+      "fp": 5,
+      "n_neg": 983,
+      "fpr": 0.0051,
+      "specificity": 0.9949,
+      "precision": 0.2857,
+      "f1": 0.0117,
+      "lift": 1.174,
+      "odds_ratio": 1.334,
+      "fisher_p": 1.0
+    },
+    {
+      "trail": "cartel_comunidades",
+      "tp": 2,
+      "n_pos": 335,
+      "tpr": 0.006,
+      "fp": 5,
+      "n_neg": 983,
+      "fpr": 0.0051,
+      "specificity": 0.9949,
+      "precision": 0.2857,
+      "f1": 0.0117,
+      "lift": 1.174,
+      "odds_ratio": 1.334,
+      "fisher_p": 1.0
+    },
+    {
+      "trail": "homologacao_sem_contrato",
+      "tp": 2,
+      "n_pos": 335,
+      "tpr": 0.006,
+      "fp": 5,
+      "n_neg": 983,
+      "fpr": 0.0051,
+      "specificity": 0.9949,
+      "precision": 0.2857,
+      "f1": 0.0117,
+      "lift": 1.174,
+      "odds_ratio": 1.334,
+      "fisher_p": 1.0
+    },
+    {
+      "trail": "lei_benford_contratos",
+      "tp": 2,
+      "n_pos": 335,
+      "tpr": 0.006,
+      "fp": 5,
+      "n_neg": 983,
+      "fpr": 0.0051,
+      "specificity": 0.9949,
+      "precision": 0.2857,
+      "f1": 0.0117,
+      "lift": 1.174,
+      "odds_ratio": 1.334,
+      "fisher_p": 1.0
+    },
+    {
+      "trail": "jogo_planilha_aditivos",
+      "tp": 5,
+      "n_pos": 335,
+      "tpr": 0.0149,
+      "fp": 13,
+      "n_neg": 983,
+      "fpr": 0.0132,
+      "specificity": 0.9868,
+      "precision": 0.2778,
+      "f1": 0.0283,
+      "lift": 1.129,
+      "odds_ratio": 1.196,
+      "fisher_p": 0.7883506297977808
+    },
+    {
+      "trail": "inexigibilidade",
+      "tp": 3,
+      "n_pos": 335,
+      "tpr": 0.009,
+      "fp": 8,
+      "n_neg": 983,
+      "fpr": 0.0081,
+      "specificity": 0.9919,
+      "precision": 0.2727,
+      "f1": 0.0173,
+      "lift": 1.1,
+      "odds_ratio": 1.208,
+      "fisher_p": 1.0
+    },
+    {
+      "trail": "DEPENDENCIA_MUNICIPAL",
+      "tp": 220,
+      "n_pos": 335,
+      "tpr": 0.6567,
+      "fp": 660,
+      "n_neg": 983,
+      "fpr": 0.6714,
+      "specificity": 0.3286,
+      "precision": 0.25,
+      "f1": 0.3621,
+      "lift": 0.978,
+      "odds_ratio": 0.935,
+      "fisher_p": 0.6385274284127961
+    },
+    {
+      "trail": "INIDONEIDADE_CEIS",
+      "tp": 6,
+      "n_pos": 335,
+      "tpr": 0.0179,
+      "fp": 18,
+      "n_neg": 983,
+      "fpr": 0.0183,
+      "specificity": 0.9817,
+      "precision": 0.25,
+      "f1": 0.0334,
+      "lift": 0.978,
+      "odds_ratio": 1.03,
+      "fisher_p": 1.0
+    },
+    {
+      "trail": "FUGA_MODALIDADE",
+      "tp": 111,
+      "n_pos": 335,
+      "tpr": 0.3313,
+      "fp": 402,
+      "n_neg": 983,
+      "fpr": 0.409,
+      "specificity": 0.591,
+      "precision": 0.2164,
+      "f1": 0.2618,
+      "lift": 0.81,
+      "odds_ratio": 0.718,
+      "fisher_p": 0.01361346833554103
+    },
+    {
+      "trail": "sobrepreco",
+      "tp": 3,
+      "n_pos": 335,
+      "tpr": 0.009,
+      "fp": 11,
+      "n_neg": 983,
+      "fpr": 0.0112,
+      "specificity": 0.9888,
+      "precision": 0.2143,
+      "f1": 0.0172,
+      "lift": 0.8,
+      "odds_ratio": 0.89,
+      "fisher_p": 1.0
+    },
+    {
+      "trail": "triangulacao_emendas",
+      "tp": 3,
+      "n_pos": 335,
+      "tpr": 0.009,
+      "fp": 11,
+      "n_neg": 983,
+      "fpr": 0.0112,
+      "specificity": 0.9888,
+      "precision": 0.2143,
+      "f1": 0.0172,
+      "lift": 0.8,
+      "odds_ratio": 0.89,
+      "fisher_p": 1.0
+    },
+    {
+      "trail": "operador_central",
+      "tp": 1,
+      "n_pos": 335,
+      "tpr": 0.003,
+      "fp": 4,
+      "n_neg": 983,
+      "fpr": 0.0041,
+      "specificity": 0.9959,
+      "precision": 0.2,
+      "f1": 0.0059,
+      "lift": 0.734,
+      "odds_ratio": 0.976,
+      "fisher_p": 1.0
+    },
+    {
+      "trail": "ciclos_financeiros",
+      "tp": 1,
+      "n_pos": 335,
+      "tpr": 0.003,
+      "fp": 5,
+      "n_neg": 983,
+      "fpr": 0.0051,
+      "specificity": 0.9949,
+      "precision": 0.1667,
+      "f1": 0.0059,
+      "lift": 0.587,
+      "odds_ratio": 0.798,
+      "fisher_p": 1.0
+    },
+    {
+      "trail": "triangulo_doador_contratado",
+      "tp": 1,
+      "n_pos": 335,
+      "tpr": 0.003,
+      "fp": 5,
+      "n_neg": 983,
+      "fpr": 0.0051,
+      "specificity": 0.9949,
+      "precision": 0.1667,
+      "f1": 0.0059,
+      "lift": 0.587,
+      "odds_ratio": 0.798,
+      "fisher_p": 1.0
+    },
+    {
+      "trail": "FUGA_INEXIGIBILIDADE",
+      "tp": 45,
+      "n_pos": 335,
+      "tpr": 0.1343,
+      "fp": 315,
+      "n_neg": 983,
+      "fpr": 0.3204,
+      "specificity": 0.6796,
+      "precision": 0.125,
+      "f1": 0.1295,
+      "lift": 0.419,
+      "odds_ratio": 0.332,
+      "fisher_p": 5.8321552459823564e-12
+    }
+  ],
+  "cv5_logistic_benchmark": {
+    "features_used": 23,
+    "oof_roc_auc": 0.673,
+    "top_positive_weights": [
+      [
+        "CRONOLOGIA_REVERSA",
+        0.351
+      ],
+      [
+        "FUGA_DISPENSA",
+        0.288
+      ],
+      [
+        "modalidade",
+        0.156
+      ],
+      [
+        "outliers_preco_compras",
+        0.151
+      ],
+      [
+        "carona_srp",
+        0.122
+      ],
+      [
+        "licitante_unico",
+        0.105
+      ],
+      [
+        "EDITAL_RELAMPAGO",
+        0.094
+      ],
+      [
+        "mei_acima_teto",
+        0.061
+      ],
+      [
+        "inexigibilidade",
+        0.019
+      ],
+      [
+        "concentracao",
+        0.012
+      ]
+    ],
+    "top_negative_weights": [
+      [
+        "FUGA_INEXIGIBILIDADE",
+        -0.397
+      ],
+      [
+        "triangulacao_emendas",
+        -0.213
+      ],
+      [
+        "FUGA_MODALIDADE",
+        -0.159
+      ],
+      [
+        "DEPENDENCIA_MUNICIPAL",
+        -0.146
+      ],
+      [
+        "sobrepreco",
+        -0.105
+      ]
+    ]
+  },
+  "top_cases": [
+    {
+      "cnpj": "76535764000143",
+      "name": "OI S.A. - EM RECUPERACAO JUDICIAL",
+      "reports": [
+        866247
+      ],
+      "w_score": 100.0,
+      "ex_ante_score": 100.0,
+      "total_anomalias": 1159,
+      "lead_days": -108,
+      "top_trails": [
+        [
+          "EDITAL_RELAMPAGO",
+          591
+        ],
+        [
+          "CRONOLOGIA_REVERSA",
+          384
+        ],
+        [
+          "INIDONEIDADE_CEIS",
+          118
+        ],
+        [
+          "FUGA_MODALIDADE",
+          38
+        ],
+        [
+          "FUGA_DISPENSA",
+          30
+        ]
+      ]
+    },
+    {
+      "cnpj": "08528442000117",
+      "name": "NUTRICIONALE COMERCIO DE ALIMENTOS LTDA",
+      "reports": [
+        859416
+      ],
+      "w_score": 100.0,
+      "ex_ante_score": 63.0,
+      "total_anomalias": 702,
+      "lead_days": -1771,
+      "top_trails": [
+        [
+          "CRONOLOGIA_REVERSA",
+          339
+        ],
+        [
+          "SOBREPRECO",
+          230
+        ],
+        [
+          "EDITAL_RELAMPAGO",
+          127
+        ],
+        [
+          "FUGA_DISPENSA",
+          5
+        ],
+        [
+          "FUGA_MODALIDADE",
+          5
+        ]
+      ]
+    },
+    {
+      "cnpj": "08778201000126",
+      "name": "Fornecedor 08778201000126",
+      "reports": [
+        866738
+      ],
+      "w_score": 100.0,
+      "ex_ante_score": 100.0,
+      "total_anomalias": 299,
+      "lead_days": -69,
+      "top_trails": [
+        [
+          "CRONOLOGIA_REVERSA",
+          140
+        ],
+        [
+          "SOBREPRECO",
+          67
+        ],
+        [
+          "FUGA_MODALIDADE",
+          41
+        ],
+        [
+          "FUGA_DISPENSA",
+          38
+        ],
+        [
+          "EDITAL_RELAMPAGO",
+          34
+        ]
+      ]
+    },
+    {
+      "cnpj": "67729178000491",
+      "name": "Fornecedor 67729178000491",
+      "reports": [
+        866633,
+        866829,
+        1426364
+      ],
+      "w_score": 100.0,
+      "ex_ante_score": 100.0,
+      "total_anomalias": 297,
+      "lead_days": -118,
+      "top_trails": [
+        [
+          "CRONOLOGIA_REVERSA",
+          156
+        ],
+        [
+          "EDITAL_RELAMPAGO",
+          83
+        ],
+        [
+          "SOBREPRECO",
+          29
+        ],
+        [
+          "FUGA_MODALIDADE",
+          13
+        ],
+        [
+          "FUGA_DISPENSA",
+          12
+        ]
+      ]
+    },
+    {
+      "cnpj": "03817043000152",
+      "name": "03817043000152",
+      "reports": [
+        865260
+      ],
+      "w_score": 100.0,
+      "ex_ante_score": 63.0,
+      "total_anomalias": 224,
+      "lead_days": -2073,
+      "top_trails": [
+        [
+          "INIDONEIDADE_CEIS",
+          180
+        ],
+        [
+          "CRONOLOGIA_REVERSA",
+          19
+        ],
+        [
+          "SOBREPRECO",
+          11
+        ],
+        [
+          "EDITAL_RELAMPAGO",
+          7
+        ],
+        [
+          "FUGA_DISPENSA",
+          6
+        ]
+      ]
+    },
+    {
+      "cnpj": "01563351000173",
+      "name": "Fornecedor 01563351000173",
+      "reports": [
+        855415
+      ],
+      "w_score": 100.0,
+      "ex_ante_score": 100.0,
+      "total_anomalias": 198,
+      "lead_days": 1113,
+      "top_trails": [
+        [
+          "CRONOLOGIA_REVERSA",
+          112
+        ],
+        [
+          "EDITAL_RELAMPAGO",
+          50
+        ],
+        [
+          "SOBREPRECO",
+          33
+        ],
+        [
+          "FUGA_INEXIGIBILIDADE",
+          2
+        ],
+        [
+          "FUGA_MODALIDADE",
+          2
+        ]
+      ]
+    },
+    {
+      "cnpj": "33255787000191",
+      "name": "Fornecedor 33255787000191",
+      "reports": [
+        868268
+      ],
+      "w_score": 100.0,
+      "ex_ante_score": 72.0,
+      "total_anomalias": 148,
+      "lead_days": 536,
+      "top_trails": [
+        [
+          "CRONOLOGIA_REVERSA",
+          88
+        ],
+        [
+          "EDITAL_RELAMPAGO",
+          39
+        ],
+        [
+          "SOBREPRECO",
+          18
+        ],
+        [
+          "FUGA_MODALIDADE",
+          2
+        ],
+        [
+          "FUGA_DISPENSA",
+          1
+        ]
+      ]
+    },
+    {
+      "cnpj": "02537890000109",
+      "name": "Fornecedor 02537890000109",
+      "reports": [
+        855803
+      ],
+      "w_score": 100.0,
+      "ex_ante_score": 100.0,
+      "total_anomalias": 143,
+      "lead_days": 1116,
+      "top_trails": [
+        [
+          "CRONOLOGIA_REVERSA",
+          83
+        ],
+        [
+          "EDITAL_RELAMPAGO",
+          24
+        ],
+        [
+          "SOBREPRECO",
+          23
+        ],
+        [
+          "FUGA_MODALIDADE",
+          6
+        ],
+        [
+          "FUGA_INEXIGIBILIDADE",
+          3
+        ]
+      ]
+    },
+    {
+      "cnpj": "09182725000112",
+      "name": "Fornecedor 09182725000112",
+      "reports": [
+        865274
+      ],
+      "w_score": 100.0,
+      "ex_ante_score": 100.0,
+      "total_anomalias": 103,
+      "lead_days": 314,
+      "top_trails": [
+        [
+          "EDITAL_RELAMPAGO",
+          46
+        ],
+        [
+          "CRONOLOGIA_REVERSA",
+          40
+        ],
+        [
+          "SOBREPRECO",
+          8
+        ],
+        [
+          "DEPENDENCIA_MUNICIPAL",
+          1
+        ],
+        [
+          "lances_padronizados",
+          1
+        ]
+      ]
+    },
+    {
+      "cnpj": "05047086000121",
+      "name": "COOPERATIVA DE PRODUCAO E CONSUMO FAMILIAR NOSSA TERRA LTDA",
+      "reports": [
+        893208
+      ],
+      "w_score": 100.0,
+      "ex_ante_score": 64.0,
+      "total_anomalias": 95,
+      "lead_days": -914,
+      "top_trails": [
+        [
+          "FUGA_MODALIDADE",
+          59
+        ],
+        [
+          "FUGA_DISPENSA",
+          52
+        ],
+        [
+          "CRONOLOGIA_REVERSA",
+          25
+        ],
+        [
+          "EDITAL_RELAMPAGO",
+          7
+        ],
+        [
+          "FUGA_INEXIGIBILIDADE",
+          7
+        ]
+      ]
+    }
+  ]
+}

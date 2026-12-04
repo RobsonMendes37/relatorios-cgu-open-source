@@ -1,0 +1,35 @@
+{
+  "updated_at_utc": "2026-11-26T23:04:53+00:00",
+  "total_events": 13,
+  "last_event_sha256": "ed5f42230aac34a19c9ab0e5fde8099c873b01c2f011fc978ca306864f85b54d",
+  "labeled_count": 2,
+  "skipped_count": 0,
+  "labels": {
+    "ml:1763130:28102024002576": {
+      "item_id": "ml:1763130:28102024002576",
+      "queue_id": "ml_658_pncp",
+      "report_id": 1763130,
+      "cnpj": "28102024002576",
+      "human_label": "ALVO",
+      "notes": "",
+      "time_spent_ms": 71155,
+      "timestamp_utc": "2026-11-26T23:00:40+00:00",
+      "timestamp_local": "2026-11-26T20:00:40-03:00",
+      "event_id": 12,
+      "revision_count": 1
+    },
+    "ml:1943008:40813987000188": {
+      "item_id": "ml:1943008:40813987000188",
+      "queue_id": "ml_658_pncp",
+      "report_id": 1943008,
+      "cnpj": "40813987000188",
+      "human_label": "ALVO",
+      "notes": "",
+      "time_spent_ms": 251786,
+      "timestamp_utc": "2026-11-26T23:04:53+00:00",
+      "timestamp_local": "2026-11-26T20:04:53-03:00",
+      "event_id": 13,
+      "revision_count": 1
+    }
+  }
+}

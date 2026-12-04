@@ -404,7 +404,7 @@ def list_llm_confirmed_targets(
     limit: int = Query(default=50, ge=1, le=500),
     offset: int = Query(default=0, ge=0),
 ):
-    """Exports LLM-verified fraud/irregularity targets from v_llm_confirmed_targets for external consumers and BR-ACC."""
+    """Exports LLM-verified fraud/irregularity targets from v_llm_confirmed_targets for external consumers and BR-ACC Audit."""
     conn = get_connection()
     cursor = conn.cursor()
 
